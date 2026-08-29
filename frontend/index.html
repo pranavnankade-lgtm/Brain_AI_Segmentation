@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="BrainVision 3D - AI-Assisted Medical Imaging Workstation & Brain MRI Analysis Platform">
+  <title>BrainVision 3D - Medical Imaging Workstation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="cyber-medical-theme">
+  <div class="app-container">
+    
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+      <!-- BRAND LOGO & TITLE -->
+      <div class="brand">
+        <div class="brand-logo-cyber">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v.17A4 4 0 0 0 4 8.5v.3A4 4 0 0 0 2 12a4 4 0 0 0 2 3.2v.3a4 4 0 0 0 3 3.83v.17A2.5 2.5 0 0 0 9.5 22h.5V2h-.5z" stroke="#00F0FF" fill="rgba(0, 240, 255, 0.1)"/>
+            <path d="M14.5 2A2.5 2.5 0 0 1 17 4.5v.17A4 4 0 0 1 20 8.5v.3A4 4 0 0 1 22 12a4 4 0 0 1-2 3.2v.3a4 4 0 0 1-3 3.83v.17A2.5 2.5 0 0 1 14.5 22h-.5V2h.5z" stroke="#00F0FF" fill="rgba(0, 240, 255, 0.1)"/>
+            <line x1="12" y1="2" x2="12" y2="22" stroke="#38BDF8" stroke-width="1.5" stroke-dasharray="2 2"/>
+            <circle cx="12" cy="7" r="1.5" fill="#00F0FF"/>
+            <circle cx="12" cy="12" r="1.5" fill="#00F0FF"/>
+            <circle cx="12" cy="17" r="1.5" fill="#00F0FF"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">BrainVision 3D</span>
+          <span class="brand-sub">Medical Imaging Workstation</span>
+        </div>
+      </div>
+
+      <!-- NAVIGATION MENU -->
+      <nav class="nav-menu">
+        <button class="nav-item" data-target="dashboard" id="nav-dashboard">
+          <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+          <span>Dashboard</span>
+        </button>
+
+        <button class="nav-item active" data-target="workspace" id="nav-workspace">
+          <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+            <line x1="12" y1="22.08" x2="12" y2="12"/>
+          </svg>
+          <span>MRI Workspace</span>
+          <span class="badge-dot active" id="workspace-active-indicator" title="Dataset active"></span>
+        </button>
+
+        <button class="nav-item" data-target="analysis" id="nav-analysis">
+          <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+          </svg>
+          <span>Analysis</span>
+        </button>
+
+        <button class="nav-item" data-target="reports" id="nav-reports">
+          <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+          </svg>
+          <span>Reports</span>
+        </button>
+
+        <button class="nav-item" data-target="settings" id="nav-settings">
+          <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <!-- SIDEBAR FOOTER -->
+      <div class="sidebar-footer">
+        <div class="system-status-indicator">
+          <span class="status-pulse green"></span>
+          <div class="status-info">
+            <span class="status-title">System Ready</span>
+            <span class="status-sub">Standalone Client</span>
+          </div>
+        </div>
+
+        <button class="research-mode-btn" id="btn-research-mode" title="Toggle Clinical Research Mode">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+          <span>Research Mode</span>
+        </button>
+
+        <div class="sidebar-version">v2.0.0</div>
+      </div>
+    </aside>
+
+    <!-- MAIN WRAPPER -->
+    <div class="main-wrapper">
+      
+      <!-- TOP HEADER BAR -->
+      <header class="top-header">
+        <div class="header-left">
+          <h1 class="header-title" id="page-title">Brain MRI Analysis</h1>
+          <span class="header-badge" id="header-phase-badge">Phase 2: Medical Imaging Viewer</span>
+        </div>
+
+        <div class="header-right">
+          <button class="btn-header-view" id="btn-4panel-toggle" title="Restore 4-Panel View">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" rx="1"/>
+              <rect x="14" y="3" width="7" height="7" rx="1"/>
+              <rect x="14" y="14" width="7" height="7" rx="1"/>
+              <rect x="3" y="14" width="7" height="7" rx="1"/>
+            </svg>
+            <span>4-Panel View</span>
+          </button>
+
+          <button class="btn-header-icon" id="btn-help-modal" title="Documentation & Hotkeys">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+              <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+          </button>
+
+          <div class="user-avatar-btn" title="Radiologist Session">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+          </div>
+        </div>
+      </header>
+
+      <!-- NOTIFICATIONS / TOAST BANNER (Hidden by default) -->
+      <div class="cyber-banner hidden" id="error-banner">
+        <div class="banner-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+        </div>
+        <div class="banner-text">
+          <span class="banner-title" id="error-title">Dataset Alert</span>
+          <span class="banner-desc" id="error-message-display">Invalid file structure.</span>
+        </div>
+        <button class="banner-close" id="btn-close-error">&times;</button>
+      </div>
+
+      <!-- MAIN APP SECTIONS CONTAINER -->
+      <div class="sections-host">
+        
+        <!-- SECTION 1: WORKSPACE (Main 4-Panel Workstation Matching Image 1) -->
+        <section class="app-section active" id="section-workspace">
+          <div class="workstation-body">
+            
+            <!-- CENTER STAGE: 4-PANEL VIEWPORT + BOTTOM UPLOAD BAR -->
+            <div class="center-stage">
+              
+              <!-- 4-PANEL VIEWPORT GRID -->
+              <div class="viewport-grid" id="viewport-grid">
+                
+                <!-- PANEL 1: AXIAL -->
+                <div class="viewport-card" id="card-axial">
+                  <div class="card-top-bar">
+                    <span class="panel-name">AXIAL</span>
+                    <div class="card-tools">
+                      <button class="card-tool-btn" data-action="contrast" data-plane="axial" title="Adjust Contrast">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                      </button>
+                      <button class="card-tool-btn active-tool" data-action="crosshair" data-plane="axial" title="Toggle HUD Crosshair">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
+                      </button>
+                      <button class="card-tool-btn" data-action="zoom" data-plane="axial" title="Zoom In/Out">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                      </button>
+                      <button class="card-tool-btn panel-expand-btn" data-action="maximize" data-panel="axial" title="Maximize Viewport">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="viewport-screen" id="screen-axial">
+                    <span class="hud-orient orient-top">A</span>
+                    <span class="hud-orient orient-bottom">P</span>
+                    <span class="hud-orient orient-left">R</span>
+                    <span class="hud-orient orient-right">L</span>
+                    
+                    <canvas id="canvas-axial" width="400" height="340"></canvas>
+                    <canvas class="ai-overlay-canvas" id="canvas-overlay-axial" width="400" height="340"></canvas>
+                    
+                    <div class="hud-bracket bracket-tl"></div>
+                    <div class="hud-bracket bracket-tr"></div>
+                    <div class="hud-bracket bracket-bl"></div>
+                    <div class="hud-bracket bracket-br"></div>
+
+                    <div class="slice-navigation-bar">
+                      <button class="slice-step-btn" data-plane="axial" data-dir="-1" title="Previous Slice">&lt;</button>
+                      <span class="slice-counter-text">Slice <strong id="axial-slice-current">112</strong> / <span id="axial-slice-max">215</span></span>
+                      <input type="range" class="cyber-slider-thumb" id="slider-axial" min="0" max="215" value="112" data-plane="axial">
+                      <button class="slice-step-btn" data-plane="axial" data-dir="1" title="Next Slice">&gt;</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- PANEL 2: SAGITTAL -->
+                <div class="viewport-card" id="card-sagittal">
+                  <div class="card-top-bar">
+                    <span class="panel-name">SAGITTAL</span>
+                    <div class="card-tools">
+                      <button class="card-tool-btn" data-action="contrast" data-plane="sagittal" title="Adjust Contrast">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                      </button>
+                      <button class="card-tool-btn active-tool" data-action="crosshair" data-plane="sagittal" title="Toggle HUD Crosshair">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
+                      </button>
+                      <button class="card-tool-btn" data-action="zoom" data-plane="sagittal" title="Zoom In/Out">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                      </button>
+                      <button class="card-tool-btn panel-expand-btn" data-action="maximize" data-panel="sagittal" title="Maximize Viewport">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="viewport-screen" id="screen-sagittal">
+                    <span class="hud-orient orient-top">S</span>
+                    <span class="hud-orient orient-bottom">I</span>
+                    <span class="hud-orient orient-left">A</span>
+                    <span class="hud-orient orient-right">P</span>
+                    
+                    <canvas id="canvas-sagittal" width="400" height="340"></canvas>
+                    <canvas class="ai-overlay-canvas" id="canvas-overlay-sagittal" width="400" height="340"></canvas>
+                    
+                    <div class="hud-bracket bracket-tl"></div>
+                    <div class="hud-bracket bracket-tr"></div>
+                    <div class="hud-bracket bracket-bl"></div>
+                    <div class="hud-bracket bracket-br"></div>
+
+                    <div class="slice-navigation-bar">
+                      <button class="slice-step-btn" data-plane="sagittal" data-dir="-1" title="Previous Slice">&lt;</button>
+                      <span class="slice-counter-text">Slice <strong id="sagittal-slice-current">103</strong> / <span id="sagittal-slice-max">207</span></span>
+                      <input type="range" class="cyber-slider-thumb" id="slider-sagittal" min="0" max="207" value="103" data-plane="sagittal">
+                      <button class="slice-step-btn" data-plane="sagittal" data-dir="1" title="Next Slice">&gt;</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- PANEL 3: CORONAL -->
+                <div class="viewport-card" id="card-coronal">
+                  <div class="card-top-bar">
+                    <span class="panel-name">CORONAL</span>
+                    <div class="card-tools">
+                      <button class="card-tool-btn" data-action="contrast" data-plane="coronal" title="Adjust Contrast">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                      </button>
+                      <button class="card-tool-btn active-tool" data-action="crosshair" data-plane="coronal" title="Toggle HUD Crosshair">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
+                      </button>
+                      <button class="card-tool-btn" data-action="zoom" data-plane="coronal" title="Zoom In/Out">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                      </button>
+                      <button class="card-tool-btn panel-expand-btn" data-action="maximize" data-panel="coronal" title="Maximize Viewport">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="viewport-screen" id="screen-coronal">
+                    <span class="hud-orient orient-top">S</span>
+                    <span class="hud-orient orient-bottom">I</span>
+                    <span class="hud-orient orient-left">R</span>
+                    <span class="hud-orient orient-right">L</span>
+                    
+                    <canvas id="canvas-coronal" width="400" height="340"></canvas>
+                    <canvas class="ai-overlay-canvas" id="canvas-overlay-coronal" width="400" height="340"></canvas>
+                    
+                    <div class="hud-bracket bracket-tl"></div>
+                    <div class="hud-bracket bracket-tr"></div>
+                    <div class="hud-bracket bracket-bl"></div>
+                    <div class="hud-bracket bracket-br"></div>
+
+                    <div class="slice-navigation-bar">
+                      <button class="slice-step-btn" data-plane="coronal" data-dir="-1" title="Previous Slice">&lt;</button>
+                      <span class="slice-counter-text">Slice <strong id="coronal-slice-current">128</strong> / <span id="coronal-slice-max">256</span></span>
+                      <input type="range" class="cyber-slider-thumb" id="slider-coronal" min="0" max="256" value="128" data-plane="coronal">
+                      <button class="slice-step-btn" data-plane="coronal" data-dir="1" title="Next Slice">&gt;</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- PANEL 4: 3D VIEW -->
+                <div class="viewport-card" id="card-3d">
+                  <div class="card-top-bar">
+                    <div class="panel-name-row">
+                      <span class="panel-name">3D VIEW</span>
+                      <span class="pill-tag-muted" id="tag-3d-status">Not Available</span>
+                    </div>
+                    <div class="card-tools">
+                      <button class="card-tool-btn" id="btn-rotate-3d" title="Toggle Auto-Rotation">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                      </button>
+                      <button class="card-tool-btn panel-expand-btn" data-action="maximize" data-panel="3d" title="Maximize 3D Viewport">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="viewport-screen-3d" id="screen-3d">
+                    <canvas id="canvas-3d" width="400" height="340"></canvas>
+                    
+                    <div class="threed-reconstruction-info">
+                      <div class="threed-title">3D Reconstruction</div>
+                      <div class="threed-subtitle">Available after MRI processing (Phase 3)</div>
+                    </div>
+
+                    <div class="hud-bracket bracket-tl"></div>
+                    <div class="hud-bracket bracket-tr"></div>
+                    <div class="hud-bracket bracket-bl"></div>
+                    <div class="hud-bracket bracket-br"></div>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- BOTTOM UPLOAD BAR (EXACTLY MATCHING IMAGE 1) -->
+              <div class="bottom-upload-card" id="upload-panel">
+                <input type="file" id="file-input" accept=".dcm,.nii,.nii.gz" multiple hidden>
+                
+                <div class="upload-left-content">
+                  <div class="cloud-upload-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+                      <polyline points="12 11 12 16"/>
+                      <polyline points="9 13 12 10 15 13"/>
+                    </svg>
+                  </div>
+                  <div class="upload-text-group">
+                    <h3 class="upload-heading">Upload Brain MRI</h3>
+                    <p class="upload-subheading">Drag and drop your DICOM or NIfTI dataset here</p>
+                  </div>
+                  <button class="btn-browse-cyber" id="btn-browse-files">Browse Files</button>
+                  <button class="btn-sample-load" id="btn-load-sample" title="Load High-Res Anatomical MRI Sample">Load Sample MNI152</button>
+                </div>
+
+                <div class="upload-right-formats">
+                  <span class="formats-label">Supported formats</span>
+                  <div class="formats-pills">
+                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> DICOM (.dcm)</span>
+                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> NIfTI (.nii)</span>
+                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Compressed NIfTI (.nii.gz)</span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            <!-- RIGHT SIDEBAR: DISPLAY CONTROLS & DATASET INFORMATION -->
+            <aside class="right-controls-panel">
+              
+              <!-- DISPLAY CONTROLS CARD -->
+              <div class="control-card">
+                <div class="control-card-header">
+                  <h3>DISPLAY CONTROLS</h3>
+                </div>
+
+                <div class="control-card-body">
+                  <!-- LAYERS SECTION -->
+                  <div class="control-sub-section">
+                    <span class="section-micro-label">Layers</span>
+                    
+                    <div class="layer-toggle-row">
+                      <div class="layer-title-left">
+                        <span>Brain (MRI)</span>
+                      </div>
+                      <label class="cyber-switch">
+                        <input type="checkbox" id="toggle-brain" checked>
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div class="layer-toggle-row">
+                      <div class="layer-title-left">
+                        <span>Tumor (Segmentation)</span>
+                      </div>
+                      <label class="cyber-switch">
+                        <input type="checkbox" id="toggle-tumor">
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- WINDOW / LEVEL SECTION -->
+                  <div class="control-sub-section mt-2">
+                    <div class="section-label-with-val">
+                      <span class="section-micro-label">Window / Level</span>
+                      <span class="dynamic-val-badge" id="badge-ww">WW: 1500</span>
+                    </div>
+                    <input type="range" class="control-range-input" id="slider-window-width" min="50" max="3000" value="1500">
+
+                    <div class="section-label-with-val mt-2">
+                      <span class="section-micro-label">WL: <span id="label-wl-val">750</span></span>
+                      <span class="dynamic-val-badge" id="badge-wl">750</span>
+                    </div>
+                    <input type="range" class="control-range-input" id="slider-window-level" min="-500" max="2000" value="750">
+
+                    <div class="presets-row mt-2">
+                      <select class="cyber-select" id="select-preset">
+                        <option value="soft-tissue" selected>Presets</option>
+                        <option value="soft-tissue">Soft Tissue (WW:1500 WL:750)</option>
+                        <option value="bone">Bone Window (WW:2500 WL:500)</option>
+                        <option value="high-contrast">High Contrast (WW:800 WL:400)</option>
+                        <option value="brain-parenchyma">Brain Parenchyma (WW:1200 WL:600)</option>
+                      </select>
+
+                      <button class="btn-subtle-reset" id="btn-reset-wl">Reset View</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- VIEW CONTROLS CARD -->
+              <div class="control-card mt-2">
+                <div class="control-card-header">
+                  <h3>VIEW CONTROLS</h3>
+                </div>
+
+                <div class="control-card-body">
+                  <div class="view-buttons-grid">
+                    <button class="btn-view-action" id="btn-action-zoom-in" title="Zoom In">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                      <span>Zoom In</span>
+                    </button>
+                    <button class="btn-view-action" id="btn-action-zoom-out" title="Zoom Out">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                      <span>Zoom Out</span>
+                    </button>
+                    <button class="btn-view-action" id="btn-action-pan" title="Pan Mode">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v6"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 0 1 2 2v4a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6v-1.5"/></svg>
+                      <span>Pan</span>
+                    </button>
+                    <button class="btn-view-action" id="btn-action-reset-all" title="Reset All Transforms">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                      <span>Reset</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- DATASET INFORMATION CARD -->
+              <div class="control-card mt-2">
+                <div class="control-card-header flex-between">
+                  <h3>DATASET INFORMATION</h3>
+                  <span class="dataset-status-pill" id="badge-dataset-status">Awaiting MRI</span>
+                </div>
+
+                <div class="control-card-body">
+                  <div class="info-kv-table">
+                    <div class="info-kv-row">
+                      <span class="kv-key">Status</span>
+                      <span class="kv-val" id="info-status">Awaiting MRI</span>
+                    </div>
+                    <div class="info-kv-row">
+                      <span class="kv-key">Dimensions</span>
+                      <span class="kv-val" id="info-dimensions">&mdash;</span>
+                    </div>
+                    <div class="info-kv-row">
+                      <span class="kv-key">Voxel Spacing</span>
+                      <span class="kv-val" id="info-spacing">&mdash;</span>
+                    </div>
+                    <div class="info-kv-row">
+                      <span class="kv-key">Slice Count</span>
+                      <span class="kv-val" id="info-slices">&mdash;</span>
+                    </div>
+                    <div class="info-kv-row">
+                      <span class="kv-key">File Format</span>
+                      <span class="kv-val" id="info-format">&mdash;</span>
+                    </div>
+                    <div class="info-kv-row">
+                      <span class="kv-key">File Name</span>
+                      <span class="kv-val" id="info-filename">&mdash;</span>
+                    </div>
+                  </div>
+
+                  <!-- AI SEGMENTATION ACTION -->
+                  <div class="ai-segmentation-box mt-3">
+                    <button class="btn-run-segmentation" id="btn-run-ai">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="6 3 20 12 6 21 6 3"/>
+                      </svg>
+                      <span>Run AI Segmentation</span>
+                    </button>
+                    <span class="ai-model-footnote" id="ai-footnote">Model offline (Phase 3 Feature)</span>
+                  </div>
+                </div>
+              </div>
+
+            </aside>
+
+          </div>
+        </section>
+
+        <!-- SECTION 2: DASHBOARD OVERVIEW -->
+        <section class="app-section" id="section-dashboard">
+          <div class="tab-page-container">
+            <div class="dashboard-banner-hero">
+              <div class="hero-left">
+                <h2>Clinical Radiology Ingestion Hub</h2>
+                <p>Real-time DICOM ingestion, PACS gateway telemetry, and accelerated multi-planar analysis.</p>
+              </div>
+              <button class="btn-launch-hero" id="btn-hero-launch-workspace">Open 4-Panel MRI Viewport &rarr;</button>
+            </div>
+
+            <div class="dashboard-stats-grid">
+              <div class="stat-card">
+                <div class="stat-label">Active Scans Today</div>
+                <div class="stat-value">24 <span class="stat-pill-green">+18%</span></div>
+                <div class="stat-sub">Brain T1/T2/FLAIR modalities</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">AI Neural Models</div>
+                <div class="stat-value">3.2k vX <span class="stat-pill-blue">Active</span></div>
+                <div class="stat-sub">3D U-Net Deep ResNet online</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">PACS Ingestion Nodes</div>
+                <div class="stat-value">4 / 4 <span class="stat-pill-green">Online</span></div>
+                <div class="stat-sub">Latency: 1.2ms (Zero Drop)</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">GPU Render Engine</div>
+                <div class="stat-value">WebGL 2.0 <span class="stat-pill-blue">Accelerated</span></div>
+                <div class="stat-sub">VRAM Buffer: 4.8 GB Allocated</div>
+              </div>
+            </div>
+
+            <div class="dashboard-recent-table-card">
+              <div class="card-header-row">
+                <h3>Recent Diagnostic Neuroimaging Datasets</h3>
+                <span class="badge-total-studies">Showing 4 Studies</span>
+              </div>
+              <table class="cyber-table">
+                <thead>
+                  <tr>
+                    <th>Study UID</th>
+                    <th>Patient ID</th>
+                    <th>Modality</th>
+                    <th>Dimensions</th>
+                    <th>Voxel Grid</th>
+                    <th>AI Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>STU-2026-0819-A</code></td>
+                    <td><strong>PT-89412-NEURO</strong></td>
+                    <td>MRI (T1-Weighted 3D)</td>
+                    <td>207 &times; 256 &times; 215</td>
+                    <td>0.7 &times; 0.7 &times; 1.0 mm</td>
+                    <td><span class="table-pill green">Lesion Detected (14.8 cm³)</span></td>
+                    <td><button class="table-action-btn" onclick="document.getElementById('nav-workspace').click()">Open Viewport</button></td>
+                  </tr>
+                  <tr>
+                    <td><code>STU-2026-0818-F</code></td>
+                    <td><strong>PT-44201-GLIO</strong></td>
+                    <td>MRI (T2 FLAIR)</td>
+                    <td>256 &times; 256 &times; 176</td>
+                    <td>1.0 &times; 1.0 &times; 1.0 mm</td>
+                    <td><span class="table-pill green">Segmented (Complete)</span></td>
+                    <td><button class="table-action-btn" onclick="document.getElementById('nav-workspace').click()">Open Viewport</button></td>
+                  </tr>
+                  <tr>
+                    <td><code>STU-2026-0817-K</code></td>
+                    <td><strong>PT-78119-CTRL</strong></td>
+                    <td>MRI (MNI152 Standard)</td>
+                    <td>182 &times; 218 &times; 182</td>
+                    <td>1.0 &times; 1.0 &times; 1.0 mm</td>
+                    <td><span class="table-pill yellow">Baseline Normal</span></td>
+                    <td><button class="table-action-btn" onclick="document.getElementById('nav-workspace').click()">Open Viewport</button></td>
+                  </tr>
+                  <tr>
+                    <td><code>STU-2026-0816-M</code></td>
+                    <td><strong>PT-90114-DIFF</strong></td>
+                    <td>MRI (DTI Tractography)</td>
+                    <td>128 &times; 128 &times; 64</td>
+                    <td>2.0 &times; 2.0 &times; 2.0 mm</td>
+                    <td><span class="table-pill gray">Pending Review</span></td>
+                    <td><button class="table-action-btn" onclick="document.getElementById('nav-workspace').click()">Open Viewport</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 3: ANALYSIS SUITE -->
+        <section class="app-section" id="section-analysis">
+          <div class="tab-page-container">
+            <div class="page-title-box">
+              <h2>Quantitative AI Neuro-Segmentation Suite</h2>
+              <p>Volumetric segmentation metrics, tissue classification histograms, and lesion characterization.</p>
+            </div>
+
+            <div class="analysis-grid-2col">
+              <div class="analysis-card">
+                <h3>Lesion Volumetrics Breakdown</h3>
+                <div class="volume-stat-hero">
+                  <div class="big-volume-num">14.82 <span class="unit">cm³</span></div>
+                  <div class="volume-subtext">Total Gross Tumor Volume (GTV) identified in right frontal-parietal region.</div>
+                </div>
+
+                <div class="progress-breakdown-list">
+                  <div class="progress-item">
+                    <div class="progress-labels">
+                      <span>Enhancing Tumor Core (ET)</span>
+                      <strong>6.4 cm³ (43.2%)</strong>
+                    </div>
+                    <div class="progress-bar-track"><div class="bar-fill red" style="width: 43.2%"></div></div>
+                  </div>
+                  <div class="progress-item">
+                    <div class="progress-labels">
+                      <span>Peritumoral Edema (ED)</span>
+                      <strong>5.8 cm³ (39.1%)</strong>
+                    </div>
+                    <div class="progress-bar-track"><div class="bar-fill yellow" style="width: 39.1%"></div></div>
+                  </div>
+                  <div class="progress-item">
+                    <div class="progress-labels">
+                      <span>Necrotic Non-Enhancing Core (NCR/NET)</span>
+                      <strong>2.6 cm³ (17.7%)</strong>
+                    </div>
+                    <div class="progress-bar-track"><div class="bar-fill cyan" style="width: 17.7%"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="analysis-card">
+                <h3>Multi-Planar Localization & Centroid</h3>
+                <div class="info-kv-table mt-2">
+                  <div class="info-kv-row">
+                    <span class="kv-key">Lesion Centroid (RAS)</span>
+                    <span class="kv-val">X: +28.4mm | Y: +12.1mm | Z: +44.6mm</span>
+                  </div>
+                  <div class="info-kv-row">
+                    <span class="kv-key">Affected Hemisphere</span>
+                    <span class="kv-val">Right Hemisphere (Frontal/Parietal)</span>
+                  </div>
+                  <div class="info-kv-row">
+                    <span class="kv-key">Midline Shift Measurement</span>
+                    <span class="kv-val">1.8 mm (Sub-critical)</span>
+                  </div>
+                  <div class="info-kv-row">
+                    <span class="kv-key">Ventricle Compression</span>
+                    <span class="kv-val">Partial Right Lateral Horn Effacement</span>
+                  </div>
+                  <div class="info-kv-row">
+                    <span class="kv-key">Confidence Score (Dice Coeff)</span>
+                    <span class="kv-val">0.934 (High Precision)</span>
+                  </div>
+                </div>
+
+                <div class="mt-3">
+                  <button class="btn-browse-cyber" onclick="document.getElementById('nav-workspace').click()">Inspect Contours in 4-Panel View &rarr;</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 4: REPORTS -->
+        <section class="app-section" id="section-reports">
+          <div class="tab-page-container">
+            <div class="report-paper-card">
+              <div class="report-header">
+                <div>
+                  <h2 class="report-hospital">BrainVision 3D Radiological Diagnostics</h2>
+                  <div class="report-meta">Automated PACS Structured Report (DICOM SR / PDF Export)</div>
+                </div>
+                <div class="report-actions">
+                  <button class="btn-sample-load" onclick="window.print()">Print Report</button>
+                  <button class="btn-browse-cyber">Export Structured PDF</button>
+                </div>
+              </div>
+
+              <hr class="report-hr">
+
+              <div class="report-patient-grid">
+                <div><strong>Patient ID:</strong> PT-89412-NEURO</div>
+                <div><strong>Age / Sex:</strong> 54 Y / Female</div>
+                <div><strong>Accession #:</strong> ACC-992014</div>
+                <div><strong>Study Date:</strong> 2026-08-19</div>
+                <div><strong>Modality:</strong> MRI 3D T1 + Contrast</div>
+                <div><strong>Referring Dept:</strong> Neurology / Oncology</div>
+              </div>
+
+              <div class="report-body-content">
+                <h4>CLINICAL FINDINGS & IMPRESSION:</h4>
+                <p>
+                  <strong>Technique:</strong> High-resolution 3D volumetric T1-weighted axial, sagittal, and coronal multi-planar reconstructions performed on a 3.0T MRI system. Deep learning neural segmentation model (3D U-Net v2.4) utilized for quantitative volumetric delineation.
+                </p>
+                <p>
+                  <strong>Observations:</strong> A well-demarcated heterogeneous mass lesion is demonstrated within the right fronto-parietal subcortical white matter. The total segmented volume is 14.82 cm³. Mild perilesional hyperintensity consistent with vasogenic edema is present. Minimal mass effect on the ipsilateral lateral ventricle without significant midline shift (&lt; 2mm).
+                </p>
+                <p>
+                  <strong>Impression:</strong> Findings are compatible with high-grade glial neoplasm in the right fronto-parietal cortex. Follow-up advanced spectroscopic imaging and surgical navigation alignment recommended.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 5: SETTINGS -->
+        <section class="app-section" id="section-settings">
+          <div class="tab-page-container">
+            <div class="page-title-box">
+              <h2>Workstation Preferences & PACS Configuration</h2>
+              <p>Configure hardware GPU acceleration, PACS nodes, and medical visualization presets.</p>
+            </div>
+
+            <div class="settings-grid">
+              <div class="control-card">
+                <div class="control-card-header">
+                  <h3>GRAPHICS & GPU ACCELERATION</h3>
+                </div>
+                <div class="settings-form">
+                  <div class="setting-row">
+                    <span>WebGL 2.0 Voxel Acceleration</span>
+                    <label class="cyber-switch">
+                      <input type="checkbox" checked>
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                  <div class="setting-row">
+                    <span>Bicubic Slice Interpolation</span>
+                    <label class="cyber-switch">
+                      <input type="checkbox" checked>
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                  <div class="setting-row">
+                    <span>3D Holographic Wireframe FPS Cap</span>
+                    <select class="cyber-select" style="max-width: 140px;">
+                      <option>60 FPS (Smooth)</option>
+                      <option>120 FPS (High-Refresh)</option>
+                      <option>30 FPS (Power Save)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="control-card">
+                <div class="control-card-header">
+                  <h3>PACS DICOM NODES & NETWORK</h3>
+                </div>
+                <div class="settings-form">
+                  <div class="setting-row">
+                    <span>DICOM AETitle</span>
+                    <input type="text" class="cyber-select" value="BRAINVISION_WS" style="max-width: 160px;">
+                  </div>
+                  <div class="setting-row">
+                    <span>PACS Server Port</span>
+                    <input type="text" class="cyber-select" value="104" style="max-width: 80px;">
+                  </div>
+                  <div class="setting-row">
+                    <span>Auto-Decompress GZ Datasets</span>
+                    <label class="cyber-switch">
+                      <input type="checkbox" checked>
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- BOTTOM STATUS BAR -->
+      <footer class="bottom-status-bar">
+        <div class="status-bar-left">
+          <div class="status-indicator-chip">
+            <span class="status-dot green"></span>
+            <span class="status-name">System Status:</span>
+            <span class="status-val-text" id="sb-system">Ready</span>
+          </div>
+
+          <div class="status-divider"></div>
+
+          <div class="status-indicator-chip">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>
+            <span class="status-name">MRI Dataset:</span>
+            <span class="status-val-text" id="sb-dataset">mni152.nii.gz</span>
+          </div>
+
+          <div class="status-divider"></div>
+
+          <div class="status-indicator-chip">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
+            <span class="status-name">AI Model:</span>
+            <span class="status-val-text" id="sb-model">Ready (Model v2.4)</span>
+          </div>
+
+          <div class="status-divider"></div>
+
+          <div class="status-indicator-chip">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span class="status-name">3D Engine:</span>
+            <span class="status-val-text" id="sb-engine">Active (WebGL)</span>
+          </div>
+        </div>
+
+        <div class="status-bar-right">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+          </svg>
+          <span class="utc-clock-time" id="header-timestamp">14:12:44 UTC</span>
+        </div>
+      </footer>
+
+    </div>
+  </div>
+
+  <!-- MODAL FOR HELP / INFO -->
+  <div class="cyber-modal hidden" id="help-modal">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>BrainVision 3D Workstation Hotkeys</h3>
+        <button class="modal-close" id="btn-close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="hotkey-row"><kbd>Scroll</kbd> <span>Step through MRI slices</span></div>
+        <div class="hotkey-row"><kbd>Left Drag</kbd> <span>Pan slice / Rotate 3D hologram</span></div>
+        <div class="hotkey-row"><kbd>Double Click</kbd> <span>Maximize / Restore 4-panel view</span></div>
+        <div class="hotkey-row"><kbd>W</kbd> <span>Adjust Window Level</span></div>
+        <div class="hotkey-row"><kbd>R</kbd> <span>Reset all viewport transformations</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCRIPT INCLUSIONS -->
+  <script src="js/lib/pako.min.js"></script>
+  <script src="js/lib/nifti-reader.js"></script>
+  <script src="js/lib/dicom-parser.min.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/nifti.js"></script>
+  <script src="js/dicom.js"></script>
+  <script src="js/viewer.js"></script>
+  <script src="js/upload.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# Python
+backend/venv/
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# IDE / System
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+
+# Antigravity / AI artifacts
+.gemini/
+
+# Node
+node_modules/
+dist/

@@ -1,0 +1,91 @@
+# Implementation Plan - BrainVision 3D (Phase 2 & Phase 1 Refinements)
+
+Build Phase 2 of **BrainVision 3D**: real client-side medical MRI dataset parsing (NIfTI `.nii`/`.nii.gz` & DICOM `.dcm`), 3D voxel array extraction, multi-planar slice generation (Axial, Sagittal, Coronal), dynamic Window/Level contrast, interactive slice sliders, and Phase 1 UI state refinements.
+
+## User Review Required
+
+> [!IMPORTANT]
+> - Phase 2 implements **REAL MRI DATASET INPUT & SLICE VISUALIZATION**.
+> - No fake MRI data or dummy slice generation will be used.
+> - Libraries utilized: `nifti-reader-js` + `pako` for NIfTI/NIfTI.GZ parsing and `dicom-parser` for DICOM file series parsing. All libraries will be loaded as standalone browser JS modules (Vanilla JS compatible, zero build steps).
+> - AI segmentation, 3D surface mesh reconstruction, and diagnosis report generation remain explicitly out of scope for Phase 2.
+
+## Proposed Changes & File Architecture
+
+```
+frontend/
+├── index.html                  # Refined UI layout with 5 clear application states
+├── css/
+│   └── style.css               # Improved typography, contrast, spacing & dense medical layout
+├── js/
+│   ├── lib/
+│   │   ├── pako.min.js         # Gzip decompression for .nii.gz
+│   │   ├── nifti-reader.js     # Pure JS NIfTI-1 file reader
+│   │   └── dicom-parser.min.js # Pure JS DICOM metadata & pixel parser
+│   ├── state.js                # Central application state manager & dataset metadata store
+│   ├── upload.js               # Drag-and-drop & file selection validation handler
+│   ├── nifti.js                # NIfTI array buffer parser & 3D voxel volume extractor
+│   ├── dicom.js                # Single/Multi-slice DICOM series parser
+│   ├── viewer.js               # Slice extractor (Axial, Sagittal, Coronal) & HTML5 Canvas renderer
+│   └── app.js                  # Main controller initializing pipeline & UI event handlers
+```
+
+---
+
+### Component Specifications
+
+#### 1. Phase 1 Refinements & State Management (`frontend/index.html` & `frontend/js/state.js`)
+- **Initial Upload State (`STATE_NO_MRI`)**:
+  - Main workspace view displays a prominent MRI upload dropzone when no dataset is loaded.
+  - Text updates: `"Upload Brain MRI"`, `"Drag & drop your DICOM or NIfTI dataset here"`, `"or"`, `[ Browse Files ]`.
+  - Supported formats: `DICOM (.dcm)`, `NIfTI (.nii)`, `Compressed NIfTI (.nii.gz)`.
+  - Notice: *"Research / educational visualization tool — Not intended for clinical diagnosis"*.
+- **Dataset Selected State (`STATE_SELECTED`)**:
+  - Displays `"Dataset selected ✓"`, file name, size, and an `[ Open Workspace ]` button.
+- **Loading State (`STATE_LOADING`)**:
+  - Displays loading spinner and status: `"Loading MRI dataset & extracting 3D volume..."`.
+- **MRI Loaded State (`STATE_LOADED`)**:
+  - Displays `"MRI Loaded ✓"` with dataset dimensions ($X \times Y \times Z$), voxel spacing ($dx, dy, dz$), datatype, and number of slices.
+- **Error State (`STATE_ERROR`)**:
+  - Displays clear error message banner if an invalid or corrupt file is selected.
+- **Placeholder Labels**:
+  - When no MRI is loaded, viewport panels show `"DEMO VIEW — NO MRI LOADED"`.
+  - 3D View panel displays `"3D RECONSTRUCTION — Available after MRI processing"`.
+
+#### 2. Medical Image Parsers (`frontend/js/nifti.js` & `frontend/js/dicom.js`)
+- **NIfTI Engine**:
+  - Uses `nifti-reader-js` and `pako` to decompress `.nii.gz` buffers into raw ArrayBuffers.
+  - Parses NIfTI header: dimensions (`dims[1]`, `dims[2]`, `dims[3]`), voxel spacing (`pixDims`), datatype (`int16`, `float32`, `uint8`), slope & intercept scale.
+  - Converts raw byte buffer into a structured 3D TypedArray voxel volume (`volumeData[z][y][x]`).
+  - Computes global min & max voxel intensities to calculate default Window Width (WW) and Window Level (WL).
+- **DICOM Engine**:
+  - Uses `dicom-parser` to parse single `.dcm` or multi-file DICOM series.
+  - Extracts rows, columns, pixel representation, rescale slope/intercept, and pixel array.
+  - Sorts multi-file series by Instance Number / Slice Location to form a cohesive 3D voxel volume.
+
+#### 3. Real 2D Slice Renderer & Viewport (`frontend/js/viewer.js`)
+- **Slice Extraction Math**:
+  - **Axial View**: Extracts 2D slice $Z$ at index `sliceZ` across plane $(X, Y)$.
+  - **Sagittal View**: Extracts 2D slice $X$ at index `sliceX` across plane $(Y, Z)$.
+  - **Coronal View**: Extracts 2D slice $Y$ at index `sliceY` across plane $(X, Z)$.
+- **Window/Level Intensity Mapping**:
+  - Maps voxel value $V$ to grayscale pixel $P \in [0, 255]$:
+    $$P = \text{clamp}\left( \frac{V - (WL - WW/2)}{WW} \times 255, 0, 255 \right)$$
+- **Canvas Rendering**:
+  - Renders pixel data onto `ImageData` buffers for high-performance canvas display.
+  - Supports dynamic slice sliders (`Slice: current / max`), zoom (+ / - / reset), and pan.
+
+---
+
+## Verification Plan
+
+### Automated / Browser Verification
+1. Launch local web server (`py -m http.server 8080`).
+2. Test loading sample NIfTI datasets (`.nii` & `.nii.gz`).
+3. Verify that real MRI slices appear in Axial, Sagittal, and Coronal views.
+4. Verify slice sliders scrub through real slices.
+5. Verify Window/Level sliders adjust image contrast live.
+6. Confirm zero console errors.
+
+### Sample Test Datasets
+- We can fetch or provide standard synthetic/public anonymized NIfTI brain volume data or test dataset files for automated validation.
