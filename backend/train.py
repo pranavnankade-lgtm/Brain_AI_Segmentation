@@ -45,6 +45,8 @@ def parse_args():
                         help="Initial learning rate for AdamW")
     parser.add_argument("--base_filters", type=int, default=16,
                         help="U-Net base channel multiplier (16 for 6GB VRAM, 32 for >12GB)")
+    parser.add_argument("--amp", action="store_true", default=True,
+                        help="Enable Automatic Mixed Precision (AMP) (default: True)")
     parser.add_argument("--no_amp", action="store_true",
                         help="Disable Automatic Mixed Precision (AMP)")
     parser.add_argument("--samples_per_volume", type=int, default=4,
