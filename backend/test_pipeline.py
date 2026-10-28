@@ -126,8 +126,49 @@ def test_api_status_endpoint():
     assert data["model"]["input_modalities"] == ["T1", "T1ce", "T2", "FLAIR"]
 
 
+def test_api_contract_health_and_segment():
+    import io, gzip
+    import nibabel as nib
+    from fastapi.testclient import TestClient
+    from backend.server import app
+
+    client = TestClient(app)
+
+    # 1. Test /health
+    h_res = client.get("/health")
+    assert h_res.status_code == 200
+    h_json = h_res.json()
+    assert h_json.get("status") == "ok"
+    assert h_json.get("model_loaded") is True
+
+    # 2. Test /segment
+    shape = (32, 32, 32)
+    affine = np.diag([1.0, 1.0, 1.0, 1.0])
+    files = {}
+    for m in ["flair", "t1", "t1ce", "t2"]:
+        img = nib.Nifti1Image(np.random.randn(*shape).astype(np.float32), affine)
+        buf = io.BytesIO()
+        fh = nib.FileHolder(fileobj=buf)
+        img.to_file_map({"header": fh, "image": fh})
+        files[m] = (f"{m}.nii", buf.getvalue(), "application/octet-stream")
+
+    seg_res = client.post("/segment", files=files)
+    assert seg_res.status_code == 200
+    assert seg_res.headers.get("content-type") == "application/gzip"
+    assert "attachment; filename=\"segmentation.nii.gz\"" in seg_res.headers.get("content-disposition", "")
+
+    decomp = gzip.decompress(seg_res.content)
+    in_buf = io.BytesIO(decomp)
+    fh_in = nib.FileHolder(fileobj=in_buf)
+    out_img = nib.Nifti1Image.from_file_map({"header": fh_in, "image": fh_in})
+    mask = np.asanyarray(out_img.dataobj)
+    assert mask.shape == shape
+    assert set(np.unique(mask)).issubset({0, 1, 2, 4})
+
+
 if __name__ == "__main__":
     test_synthetic_generation()
     test_label_mapping()
     test_volumetrics_calculation()
+    test_api_contract_health_and_segment()
     print("Unit tests passed!")
