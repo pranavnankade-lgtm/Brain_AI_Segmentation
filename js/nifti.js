@@ -119,6 +119,8 @@ window.NiftiParser = (function() {
     } else {
       window.AppState.setDatasetMetadata(meta);
       window.AppState.setVolumeData(voxels);
+      window.AppState.addModality('flair', voxels, meta, file);
+      window.AppState.setModality('flair');
     }
 
     return meta;
@@ -225,11 +227,71 @@ window.NiftiParser = (function() {
     return primaryResult.meta;
   }
 
+  /**
+   * Generates a valid NIfTI-1 binary Blob from a 3D volume Float32Array buffer
+   */
+  function createNiftiBlob(voxels, nx, ny, nz, dx = 1.0, dy = 1.0, dz = 1.0) {
+    const hdrBuffer = new ArrayBuffer(352);
+    const view = new DataView(hdrBuffer);
+
+    // sizeof_hdr = 348
+    view.setInt32(0, 348, true);
+
+    // dim[0..7] at offset 40
+    view.setInt16(40, 3, true);   // 3 dimensions
+    view.setInt16(42, nx, true);  // dim[1] = nx
+    view.setInt16(44, ny, true);  // dim[2] = ny
+    view.setInt16(46, nz, true);  // dim[3] = nz
+    view.setInt16(48, 1, true);   // dim[4]
+    view.setInt16(50, 0, true);
+    view.setInt16(52, 0, true);
+    view.setInt16(54, 0, true);
+
+    // datatype at offset 70, bitpix at offset 72
+    view.setInt16(70, 16, true);  // 16 = FLOAT32
+    view.setInt16(72, 32, true);  // 32-bit
+
+    // pixdim[0..7] at offset 76
+    view.setFloat32(76, 1.0, true);
+    view.setFloat32(80, dx || 1.0, true);
+    view.setFloat32(84, dy || 1.0, true);
+    view.setFloat32(88, dz || 1.0, true);
+
+    // vox_offset at offset 108
+    view.setFloat32(108, 352.0, true);
+
+    // scl_slope at offset 112
+    view.setFloat32(112, 1.0, true);
+
+    // qform_code at 252, sform_code at 254
+    view.setInt16(252, 1, true);
+    view.setInt16(254, 1, true);
+
+    // srow_x at 280, srow_y at 296, srow_z at 312
+    view.setFloat32(280, dx || 1.0, true);
+    view.setFloat32(296, dy || 1.0, true);
+    view.setFloat32(312, dz || 1.0, true);
+
+    // magic 'n+1\0' at offset 344
+    const u8 = new Uint8Array(hdrBuffer);
+    u8[344] = 0x6E; // 'n'
+    u8[345] = 0x2B; // '+'
+    u8[346] = 0x31; // '1'
+    u8[347] = 0x00; // '\0'
+
+    // Ensure voxel data is a Float32Array
+    const floatVoxels = (voxels instanceof Float32Array) ? voxels : new Float32Array(voxels);
+    return new Blob([hdrBuffer, floatVoxels.buffer], { type: 'application/octet-stream' });
+  }
+
+  window.createNiftiBlobFromVolume = createNiftiBlob;
+
   return {
     readNiftiRaw,
     parseNiftiFile,
     parseBraTSSeries,
     detectModalityKey,
-    isSegmentationFile
+    isSegmentationFile,
+    createNiftiBlob
   };
 })();

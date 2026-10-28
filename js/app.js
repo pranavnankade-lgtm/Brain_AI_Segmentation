@@ -651,8 +651,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // 13. BraTS 2020 Multi-Modal Volume Generator & AI Segmentation Pipeline
-  let isAiSegmenting = false;
-
   function generateBraTSVolume240() {
     const nx = 240, ny = 240, nz = 155;
     const totalVoxels = nx * ny * nz;
@@ -749,13 +747,27 @@ document.addEventListener('DOMContentLoaded', () => {
       maxVoxel: 255
     };
 
+    let filesMap = null;
+    if (window.createNiftiBlobFromVolume) {
+      const t1B = window.createNiftiBlobFromVolume(data.t1, data.nx, data.ny, data.nz, 1.0, 1.0, 1.0);
+      const t1ceB = window.createNiftiBlobFromVolume(data.t1ce, data.nx, data.ny, data.nz, 1.0, 1.0, 1.0);
+      const t2B = window.createNiftiBlobFromVolume(data.t2, data.nx, data.ny, data.nz, 1.0, 1.0, 1.0);
+      const flairB = window.createNiftiBlobFromVolume(data.flair, data.nx, data.ny, data.nz, 1.0, 1.0, 1.0);
+      filesMap = {
+        t1: new File([t1B], 'BraTS20_Sample_t1.nii', { type: 'application/octet-stream' }),
+        t1ce: new File([t1ceB], 'BraTS20_Sample_t1ce.nii', { type: 'application/octet-stream' }),
+        t2: new File([t2B], 'BraTS20_Sample_t2.nii', { type: 'application/octet-stream' }),
+        flair: new File([flairB], 'BraTS20_Sample_flair.nii', { type: 'application/octet-stream' })
+      };
+    }
+
     window.AppState.setDatasetMetadata(meta);
     window.AppState.setModalities({
       t1: data.t1,
       t1ce: data.t1ce,
       t2: data.t2,
       flair: data.flair
-    }, 'flair');
+    }, 'flair', meta, filesMap);
 
     modButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-modality') === 'flair'));
     window.AppState.setState(window.AppState.STATES.LOADED);
@@ -903,8 +915,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isAiSegmenting) return;
 
     const backend = window.AppState.state.backend;
-    const missingMods = window.AppState.getMissingModalities();
-    const hasAllMods = missingMods.length === 0;
+    const hasVolume = window.AppState.state.volume !== null || window.AppState.hasAllModalities();
 
     if (aiFootnote && !isAiSegmenting) {
       aiFootnote.textContent = backend.statusMessage;
@@ -915,16 +926,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (!backend.online) {
       btnRunAI.disabled = true;
-      btnRunAI.title = 'Backend offline: connect inference server at http://localhost:8000';
+      btnRunAI.title = 'Backend offline: inference server connecting at http://localhost:8000';
     } else if (!backend.modelLoaded) {
       btnRunAI.disabled = true;
       btnRunAI.title = 'Backend online - model not loaded: load 3D U-Net weights on server';
-    } else if (!hasAllMods) {
+    } else if (!hasVolume) {
       btnRunAI.disabled = true;
-      btnRunAI.title = `Missing modalities: ${missingMods.join(', ')}. All 4 modalities (T1, T1ce, T2, FLAIR) must be loaded.`;
+      btnRunAI.title = 'Please upload patient MRI slices, DICOM series, or NIfTI scan first.';
     } else {
       btnRunAI.disabled = false;
-      btnRunAI.title = 'Run 3D U-Net tumor segmentation on loaded T1, T1ce, T2, and FLAIR volumes';
+      btnRunAI.title = 'Run 3D U-Net tumor segmentation on loaded patient MRI data';
     }
   }
 
@@ -986,10 +997,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (isAiSegmenting) return;
       if (btnRunAI.disabled) return;
 
-      const files = window.AppState.getModalityFiles();
-      const missingMods = window.AppState.getMissingModalities();
-      if (missingMods.length > 0) {
-        alert(`Cannot start segmentation: Missing modalities: ${missingMods.join(', ')}.`);
+      const appState = window.AppState.state;
+      const vol = appState.volume || appState.modalities.flair;
+      if (!vol && !window.AppState.hasAllModalities()) {
+        alert('Cannot start segmentation: Please load patient MRI slices or dataset first.');
         updateAiButtonState();
         return;
       }
@@ -1040,12 +1051,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         const formData = new FormData();
-        formData.append('t1', files.t1, files.t1.name || 't1.nii');
-        formData.append('t1ce', files.t1ce, files.t1ce.name || 't1ce.nii');
-        formData.append('t2', files.t2, files.t2.name || 't2.nii');
-        formData.append('flair', files.flair, files.flair.name || 'flair.nii');
+        const files = window.AppState.getModalityFiles();
 
-        console.log(`[AI Inference] Dispatching POST ${API_BASE_URL}/segment with 4 BraTS modalities...`);
+        const has4Files = files.t1 && files.t1ce && files.t2 && files.flair &&
+                          (files.t1 instanceof Blob) && (files.t1ce instanceof Blob) &&
+                          (files.t2 instanceof Blob) && (files.flair instanceof Blob);
+
+        if (has4Files) {
+          formData.append('t1', files.t1, files.t1.name || 't1.nii');
+          formData.append('t1ce', files.t1ce, files.t1ce.name || 't1ce.nii');
+          formData.append('t2', files.t2, files.t2.name || 't2.nii');
+          formData.append('flair', files.flair, files.flair.name || 'flair.nii');
+          console.log(`[AI Inference] Dispatching POST ${API_BASE_URL}/segment with 4 BraTS modalities...`);
+        } else {
+          // Dynamic NIfTI serialization for single volume, slice stack, DICOM series, or MNI152
+          const ds = appState.dataset;
+          const targetVol = vol || appState.modalities.flair || appState.modalities.t1;
+          const niftiBlob = window.createNiftiBlobFromVolume(
+            targetVol,
+            ds.nx || 240,
+            ds.ny || 240,
+            ds.nz || 155,
+            ds.dx || 1.0,
+            ds.dy || 1.0,
+            ds.dz || 1.0
+          );
+          const scanName = (ds.fileName || 'patient_mri').replace(/(\.nii|\.nii\.gz|\.dcm|\.png|\.jpg|\.jpeg|\.bmp|\.webp)?$/i, '') + '.nii';
+          formData.append('single_file', niftiBlob, scanName);
+          formData.append('flair', niftiBlob, 'flair.nii');
+          console.log(`[AI Inference] Dispatching POST ${API_BASE_URL}/segment with volumetric payload (${ds.nx}x${ds.ny}x${ds.nz})...`);
+        }
 
         const res = await fetch(`${API_BASE_URL}/segment`, {
           method: 'POST',

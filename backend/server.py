@@ -202,62 +202,72 @@ async def segment_mri_stream(
     t1ce: Optional[UploadFile] = File(None),
     t2: Optional[UploadFile] = File(None),
     flair: Optional[UploadFile] = File(None),
+    single_file: Optional[UploadFile] = File(None),
+    file: Optional[UploadFile] = File(None),
 ):
     """
     Volumetric multi-modal brain tumor segmentation endpoint according to docs/API_CONTRACT.md.
-    Accepts t1, t1ce, t2, flair multipart fields (.nii / .nii.gz).
+    Accepts t1, t1ce, t2, flair (or single volume with pseudo-multimodal expansion).
     Returns compressed .nii.gz binary stream matching input shape and affine.
     """
     global INFERER
     if INFERER is None:
         initialize_inferer()
 
-    # 1. Validate all 4 modalities are provided
-    missing = []
-    if not t1: missing.append("t1")
-    if not t1ce: missing.append("t1ce")
-    if not t2: missing.append("t2")
-    if not flair: missing.append("flair")
+    # Determine uploaded files
+    available_uploads = {}
+    for name, f in [("flair", flair), ("t1", t1), ("t1ce", t1ce), ("t2", t2)]:
+        if f is not None:
+            available_uploads[name] = f
 
-    if missing:
+    fallback_single = single_file or file
+    if not available_uploads and fallback_single is None:
         return JSONResponse(
             status_code=400,
-            content={"error": f"Missing required modalities: {', '.join(missing)}"}
+            content={"error": "Missing input MRI scan: please upload either all 4 BraTS modalities (t1, t1ce, t2, flair) or a single volume."}
         )
 
     try:
-        # 2. Read file bytes
-        uploads = {"flair": flair, "t1": t1, "t1ce": t1ce, "t2": t2}
         loaded_mods = {}
         affine = None
         header = None
         ref_shape = None
 
-        for name in ["flair", "t1", "t1ce", "t2"]:
-            upload_item = uploads[name]
-            b = await upload_item.read()
-            arr, aff, hdr = _parse_nifti_upload(b, upload_item.filename or f"{name}.nii")
+        if fallback_single is not None and not available_uploads:
+            # Single scan uploaded -> Replicate into 4 channels
+            b = await fallback_single.read()
+            arr, aff, hdr = _parse_nifti_upload(b, fallback_single.filename or "input.nii")
+            affine = aff
+            header = hdr
+            norm_arr = normalize_intensity(arr)
+            volume_4ch = np.stack([norm_arr, norm_arr, norm_arr, norm_arr], axis=0)
+        else:
+            # Parse all uploaded modalities
+            for name, upload_item in available_uploads.items():
+                b = await upload_item.read()
+                arr, aff, hdr = _parse_nifti_upload(b, upload_item.filename or f"{name}.nii")
+                if ref_shape is None:
+                    ref_shape = arr.shape
+                    affine = aff
+                    header = hdr
+                elif arr.shape != ref_shape:
+                    return JSONResponse(
+                        status_code=400,
+                        content={"error": f"Dimension mismatch: '{name}' shape {arr.shape} does not match reference shape {ref_shape}"}
+                    )
+                loaded_mods[name] = normalize_intensity(arr)
 
-            if ref_shape is None:
-                ref_shape = arr.shape
-                affine = aff
-                header = hdr
-            elif arr.shape != ref_shape:
-                return JSONResponse(
-                    status_code=400,
-                    content={"error": f"Dimension mismatch: '{name}' shape {arr.shape} does not match FLAIR shape {ref_shape}"}
-                )
+            # Fill any missing modality with the primary available scan
+            primary_name = "flair" if "flair" in loaded_mods else list(loaded_mods.keys())[0]
+            primary_arr = loaded_mods[primary_name]
 
-            # Intensity normalization strictly over non-zero brain voxels
-            loaded_mods[name] = normalize_intensity(arr)
-
-        # 3. Stack into 4-channel tensor (4, D, H, W)
-        volume_4ch = np.stack([
-            loaded_mods["flair"],
-            loaded_mods["t1"],
-            loaded_mods["t1ce"],
-            loaded_mods["t2"]
-        ], axis=0)
+            mod_list = [
+                loaded_mods.get("flair", primary_arr),
+                loaded_mods.get("t1", primary_arr),
+                loaded_mods.get("t1ce", primary_arr),
+                loaded_mods.get("t2", primary_arr)
+            ]
+            volume_4ch = np.stack(mod_list, axis=0)
 
         # 4. Execute 3D patch-based sliding window inference on RTX 3050 GPU
         pred_mask, _ = INFERER.predict_volume(volume_4ch, crop_to_brain=True)

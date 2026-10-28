@@ -56,20 +56,25 @@ window.UploadManager = (function() {
 
     if (browseBtn && fileInput) {
       browseBtn.addEventListener('click', (e) => {
+        e.preventDefault();
         e.stopPropagation();
         fileInput.value = '';
         fileInput.click();
       });
     }
 
-    if (sampleBtn) {
-      sampleBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        loadSampleNifti();
-      });
-    }
-
     if (dropzone && fileInput) {
+      // Click anywhere on upload card to trigger file browser, unless clicking sample buttons or browseBtn
+      dropzone.addEventListener('click', (e) => {
+        if (e.target.closest('#btn-browse-files') || 
+            e.target.closest('#btn-load-sample') || 
+            e.target.closest('#btn-load-brats-sample')) {
+          return;
+        }
+        fileInput.value = '';
+        fileInput.click();
+      });
+
       ['dragenter', 'dragover'].forEach(name => {
         dropzone.addEventListener(name, (e) => {
           e.preventDefault(); e.stopPropagation();
@@ -103,6 +108,120 @@ window.UploadManager = (function() {
     }
   }
 
+  /**
+   * Stacks an array of 2D patient MRI image slices (.png, .jpg, .jpeg, .bmp, .webp) into a 3D volume
+   */
+  async function parseImageSlices(imageFiles) {
+    if (!imageFiles || imageFiles.length === 0) {
+      throw new Error('No patient MRI image slices provided.');
+    }
+
+    // Naturally sort slice filenames (e.g. slice_1.png, slice_2.png ... slice_100.png)
+    const sorted = Array.from(imageFiles).sort((a, b) => 
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    );
+
+    const nz = sorted.length;
+
+    // Helper to decode image file via Image object
+    const loadSliceImage = (file) => {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          resolve(img);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error(`Failed to decode image slice "${file.name}".`));
+        };
+        img.src = url;
+      });
+    };
+
+    // Load first image to determine slice dimensions nx, ny
+    const firstImg = await loadSliceImage(sorted[0]);
+    const nx = firstImg.naturalWidth || firstImg.width;
+    const ny = firstImg.naturalHeight || firstImg.height;
+
+    if (!nx || !ny) {
+      throw new Error(`Invalid dimensions for image slice "${sorted[0].name}".`);
+    }
+
+    const totalVoxels = nx * ny * nz;
+    const volumeVoxels = new Float32Array(totalVoxels);
+    const sliceVoxelCount = nx * ny;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = nx;
+    canvas.height = ny;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    let minV = Infinity;
+    let maxV = -Infinity;
+
+    for (let z = 0; z < nz; z++) {
+      const file = sorted[z];
+      const img = (z === 0) ? firstImg : await loadSliceImage(file);
+      ctx.clearRect(0, 0, nx, ny);
+      ctx.drawImage(img, 0, 0, nx, ny);
+      const imgData = ctx.getImageData(0, 0, nx, ny);
+      const data = imgData.data;
+
+      const offset = z * sliceVoxelCount;
+      for (let i = 0; i < sliceVoxelCount; i++) {
+        const pxIdx = i * 4;
+        const r = data[pxIdx];
+        const g = data[pxIdx + 1];
+        const b = data[pxIdx + 2];
+        // Standard Rec. 601 grayscale luminance formula
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        volumeVoxels[offset + i] = lum;
+        if (lum < minV) minV = lum;
+        if (lum > maxV) maxV = lum;
+      }
+    }
+
+    if (minV === Infinity) minV = 0;
+    if (maxV === -Infinity) maxV = 255;
+
+    const totalSizeMB = (sorted.reduce((acc, f) => acc + f.size, 0) / (1024 * 1024)).toFixed(2);
+    const meta = {
+      fileName: nz > 1 ? `${nz} Patient MRI Slices (${sorted[0].name}...)` : sorted[0].name,
+      fileSize: `${totalSizeMB} MB`,
+      fileType: `2D Patient MRI Slice Stack (${nz} slice${nz > 1 ? 's' : ''})`,
+      nx,
+      ny,
+      nz,
+      dx: 1.0,
+      dy: 1.0,
+      dz: 1.0,
+      datatype: 'Float32 (2D Slices)',
+      minVoxel: Math.round(minV),
+      maxVoxel: Math.round(maxV)
+    };
+
+    window.AppState.setDatasetMetadata(meta);
+    window.AppState.setVolumeData(volumeVoxels);
+
+    let niftiFile = null;
+    if (window.createNiftiBlobFromVolume) {
+      const blob = window.createNiftiBlobFromVolume(volumeVoxels, nx, ny, nz, 1.0, 1.0, 1.0);
+      const baseName = (sorted[0].name || 'slices').replace(/\.[^/.]+$/, "") + '_volume.nii';
+      niftiFile = new File([blob], baseName, { type: 'application/octet-stream' });
+    }
+
+    window.AppState.setModalities(
+      { flair: volumeVoxels },
+      'flair',
+      meta,
+      niftiFile ? { flair: niftiFile } : { flair: sorted[0] }
+    );
+
+    return meta;
+  }
+
   async function handleFilesChosen(files) {
     if (!files || files.length === 0) return;
 
@@ -110,31 +229,47 @@ window.UploadManager = (function() {
     const errorBanner = document.getElementById('error-banner');
     if (errorBanner) errorBanner.classList.add('hidden');
 
-    // Filter valid medical imaging files (.nii, .nii.gz, .dcm)
-    const validFiles = files.filter(f => {
-      const n = f.name.toLowerCase();
-      return n.endsWith('.nii') || n.endsWith('.nii.gz') || n.endsWith('.dcm');
-    });
+    const isNii = (name) => {
+      const n = name.toLowerCase();
+      return n.endsWith('.nii') || n.endsWith('.nii.gz') || n.endsWith('.gz');
+    };
+
+    const isImg = (name) => {
+      const n = name.toLowerCase();
+      return n.endsWith('.png') || n.endsWith('.jpg') || n.endsWith('.jpeg') || n.endsWith('.bmp') || n.endsWith('.webp');
+    };
+
+    const isDcm = (name) => {
+      const n = name.toLowerCase();
+      return n.endsWith('.dcm') || n.endsWith('.ima') || (!n.includes('.') && !isImg(n));
+    };
+
+    const niiFiles = files.filter(f => isNii(f.name));
+    const imgFiles = files.filter(f => isImg(f.name));
+    const dcmFiles = files.filter(f => isDcm(f.name) && !isNii(f.name) && !isImg(f.name));
+
+    const validFiles = niiFiles.concat(imgFiles).concat(dcmFiles);
 
     if (validFiles.length === 0) {
-      const invalidNames = files.map(f => f.name).join(', ');
+      const invalidNames = files.map(f => f.name).slice(0, 3).join(', ');
       window.AppState.setState(window.AppState.STATES.ERROR, {
-        errorMessage: `Unsupported file format for "${invalidNames}". Please provide .nii, .nii.gz, or .dcm files.`
+        errorMessage: `Unsupported file format for "${invalidNames}". Supported formats: Patient MRI 2D slice images (.png, .jpg, .jpeg, .bmp, .webp), DICOM series (.dcm), and NIfTI volumes (.nii, .nii.gz).`
       });
       return;
     }
 
     selectedFiles = validFiles;
     const first = validFiles[0];
-    const niiFiles = validFiles.filter(f => {
-      const n = f.name.toLowerCase();
-      return n.endsWith('.nii') || n.endsWith('.nii.gz');
-    });
-    const dcmFiles = validFiles.filter(f => f.name.toLowerCase().endsWith('.dcm'));
 
-    const nameDisplay = niiFiles.length > 1
-      ? `BraTS Multi-Modal Series (${niiFiles.length} files)`
-      : (dcmFiles.length > 1 ? `${dcmFiles.length} DICOM Series` : first.name);
+    let nameDisplay = first.name;
+    if (imgFiles.length > 0) {
+      nameDisplay = imgFiles.length > 1 ? `${imgFiles.length} Patient MRI Slices` : imgFiles[0].name;
+    } else if (niiFiles.length > 1) {
+      nameDisplay = `BraTS Multi-Modal Series (${niiFiles.length} files)`;
+    } else if (dcmFiles.length > 1) {
+      nameDisplay = `${dcmFiles.length} DICOM Series`;
+    }
+
     const sizeDisplay = (validFiles.reduce((a, f) => a + f.size, 0) / (1024 * 1024)).toFixed(2) + ' MB';
 
     window.AppState.setState(window.AppState.STATES.LOADING, {
@@ -143,7 +278,9 @@ window.UploadManager = (function() {
     });
 
     try {
-      if (niiFiles.length > 1) {
+      if (imgFiles.length > 0) {
+        await parseImageSlices(imgFiles);
+      } else if (niiFiles.length > 1) {
         await window.NiftiParser.parseBraTSSeries(niiFiles);
       } else if (niiFiles.length === 1) {
         await window.NiftiParser.parseNiftiFile(niiFiles[0]);

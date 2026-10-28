@@ -339,8 +339,8 @@
               </div>
 
               <!-- BOTTOM UPLOAD BAR (EXACTLY MATCHING IMAGE 1) -->
-              <div class="bottom-upload-card" id="upload-panel">
-                <input type="file" id="file-input" accept=".dcm,.nii,.nii.gz" multiple hidden>
+              <div class="bottom-upload-card" id="upload-panel" style="cursor: pointer;" title="Click to browse or drag and drop MRI slices / volumes">
+                <input type="file" id="file-input" accept=".dcm,.DCM,.nii,.nii.gz,.gz,.ima,.IMA,.png,.jpg,.jpeg,.bmp,.webp,*" multiple style="position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none;">
                 
                 <div class="upload-left-content">
                   <div class="cloud-upload-icon">
@@ -352,7 +352,7 @@
                   </div>
                   <div class="upload-text-group">
                     <h3 class="upload-heading">Upload Brain MRI</h3>
-                    <p class="upload-subheading">Drag and drop your DICOM or NIfTI dataset here</p>
+                    <p class="upload-subheading">Drag and drop patient MRI slices (PNG/JPG), DICOM series, or NIfTI volumes here</p>
                   </div>
                   <button class="btn-browse-cyber" id="btn-browse-files">Browse Files</button>
                   <button class="btn-sample-load" id="btn-load-sample" title="Load High-Res Anatomical MRI Sample">Load MNI152</button>
@@ -362,9 +362,10 @@
                 <div class="upload-right-formats">
                   <span class="formats-label">Supported formats</span>
                   <div class="formats-pills">
-                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> BraTS 2020 (T1, T1ce, T2, FLAIR, _seg)</span>
+                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> 2D MRI Slices (.png, .jpg, .jpeg)</span>
+                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> BraTS 2020 (T1, T1ce, T2, FLAIR)</span>
+                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> DICOM (.dcm / .ima)</span>
                     <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> NIfTI (.nii / .nii.gz)</span>
-                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> DICOM (.dcm)</span>
                   </div>
                 </div>
               </div>

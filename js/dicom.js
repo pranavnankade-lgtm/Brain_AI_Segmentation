@@ -76,6 +76,21 @@ window.DicomParserModule = (function() {
 
     window.AppState.setDatasetMetadata(meta);
     window.AppState.setVolumeData(volumeVoxels);
+
+    let niftiFile = null;
+    if (window.createNiftiBlobFromVolume) {
+      const blob = window.createNiftiBlobFromVolume(volumeVoxels, nx, ny, nz, meta.dx, meta.dy, meta.dz);
+      const name = (first.fileName || 'dicom_series').replace(/\.[^/.]+$/, "") + '.nii';
+      niftiFile = new File([blob], name, { type: 'application/octet-stream' });
+    }
+
+    window.AppState.setModalities(
+      { flair: volumeVoxels },
+      'flair',
+      meta,
+      niftiFile ? { flair: niftiFile } : null
+    );
+
     return meta;
   }
 

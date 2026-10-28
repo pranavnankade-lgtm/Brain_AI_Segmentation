@@ -132,6 +132,10 @@ window.AppState = (function() {
 
   function setVolumeData(voxels) {
     state.volume = voxels;
+    if (!state.modalities.flair) {
+      state.modalities.flair = voxels;
+      state.currentModality = 'flair';
+    }
     notify();
   }
 
@@ -179,16 +183,28 @@ window.AppState = (function() {
   }
 
   function hasAllModalities() {
-    return !!(state.modalities.t1 && state.modalities.t1ce && state.modalities.t2 && state.modalities.flair);
+    const has4 = !!(state.modalities.t1 && state.modalities.t1ce && state.modalities.t2 && state.modalities.flair);
+    return has4 || (state.volume !== null);
   }
 
   function getMissingModalities() {
+    // If all 4 modalities exist with files, ready
+    if (state.modalities.t1 && state.modalityFiles.t1 &&
+        state.modalities.t1ce && state.modalityFiles.t1ce &&
+        state.modalities.t2 && state.modalityFiles.t2 &&
+        state.modalities.flair && state.modalityFiles.flair) {
+      return [];
+    }
+    // If a 3D volume (patient slices, DICOM series, NIfTI) is active, pseudo-multimodal segmentation is supported
+    if (state.volume !== null) {
+      return [];
+    }
     const missing = [];
-    if (!state.modalities.t1 || !state.modalityFiles.t1) missing.push('T1');
-    if (!state.modalities.t1ce || !state.modalityFiles.t1ce) missing.push('T1ce');
-    if (!state.modalities.t2 || !state.modalityFiles.t2) missing.push('T2');
-    if (!state.modalities.flair || !state.modalityFiles.flair) missing.push('FLAIR');
-    return missing;
+    if (!state.modalities.t1) missing.push('T1');
+    if (!state.modalities.t1ce) missing.push('T1ce');
+    if (!state.modalities.t2) missing.push('T2');
+    if (!state.modalities.flair) missing.push('FLAIR');
+    return missing.length === 4 ? ['No MRI volume loaded'] : missing;
   }
 
   function setBackendStatus(online, modelLoaded, statusMessage) {
