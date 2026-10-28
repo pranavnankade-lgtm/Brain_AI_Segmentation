@@ -1,394 +1,356 @@
+#!/usr/bin/env python3
 """
-BrainVision 3D - BraTS 2020 Medical Dataset Loader & Preprocessing Pipeline
-Target Hardware: NVIDIA RTX 3050 (6 GB VRAM)
+BrainVision 3D - BraTS 2020 Medical Dataset & MONAI Data Pipeline
+Part of Phase 1: Data Pipeline
+Optimized for NVIDIA RTX 3050 (6 GB VRAM) on Windows
 
-Features:
-- Handles 4 MRI modalities: T1, T1ce, T2, FLAIR + Seg
-- BraTS raw label mapping: 0=Background, 1=NCR, 2=ED, 4=ET <-> Model: 0, 1, 2, 3
-- Non-zero brain z-score intensity normalization
-- Patch-based sampling with foreground-biased centering
-- On-the-fly 3D medical augmentations
-- Synthetic BraTS volume generator for unit testing & demonstration
+Key Features:
+1. Lazy loading of preprocessed .npz files (under 500 MB RAM overhead).
+2. Random 3D patch crops (default 96^3, configurable to 128^3).
+3. Foreground-biased oversampling (pos_sample_ratio=0.67: 2:1 tumor:normal ratio).
+4. Light 3D augmentations: random flips across all 3 spatial axes, intensity shift/scale.
+5. Conversion from internal labels (0, 1, 2, 3) to 3 clinical target region channels:
+   - WT (Whole Tumor): labels 1, 2, 3 (Necrotic Core + Edema + Enhancing Tumor)
+   - TC (Tumor Core):  labels 1, 3    (Necrotic Core + Enhancing Tumor)
+   - ET (Enhancing):   label 3         (Enhancing Tumor, remapped from raw 4)
+6. Reconstruction helper: converting 3 region channels back to official BraTS raw labels (0, 1, 2, 4).
+7. Windows-safe multiprocessing (num_workers=0).
 """
 
 import os
-import glob
-import math
-import random
+import json
 from typing import Dict, List, Tuple, Optional, Union
 
+import yaml
 import numpy as np
-import nibabel as nib
 import torch
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset
 
-# BraTS 2020 Raw Dimensions
-BRATS_SHAPE = (240, 240, 155)  # (X, Y, Z) in NIfTI or (Z, Y, X) when transposed
+import monai
+from monai.transforms import (
+    Compose,
+    SpatialPadd,
+    RandCropByPosNegLabeld,
+    RandFlipd,
+    RandShiftIntensityd,
+    RandScaleIntensityd,
+    EnsureTyped,
+    MapTransform
+)
+from monai.data import DataLoader, list_data_collate
 
-# Modality filenames convention in BraTS 2020
-MODALITIES = ['t1', 't1ce', 't2', 'flair']
 
-
-def raw_to_model_labels(seg: np.ndarray) -> np.ndarray:
+class ConvertToBraTSTargetsd(MapTransform):
     """
-    Map BraTS raw segmentation labels:
-      0: Background -> 0
-      1: Necrotic & Non-Enhancing Core (NCR) -> 1
-      2: Peritumoral Edema (ED) -> 2
-      4: Enhancing Tumor (ET) -> 3
+    MONAI MapTransform to convert segmentation mask into 3 binary region channels:
+      Channel 0: WT (Whole Tumor) -> labels 1, 2, 3
+      Channel 1: TC (Tumor Core)  -> labels 1, 3
+      Channel 2: ET (Enhancing)   -> label 3
+    Input seg shape: (1, D, H, W) or (D, H, W)
+    Output target shape: (3, D, H, W) float32
     """
-    out = np.zeros_like(seg, dtype=np.int64)
-    out[seg == 1] = 1
-    out[seg == 2] = 2
-    out[seg == 4] = 3
-    return out
+    def __init__(self, keys: Union[str, List[str]] = "seg", target_key: str = "target"):
+        super().__init__(keys)
+        self.target_key = target_key
+
+    def __call__(self, data: Dict) -> Dict:
+        d = dict(data)
+        for key in self.keys:
+            seg = d[key]
+            if isinstance(seg, torch.Tensor):
+                s = seg.squeeze(0) if seg.ndim == 4 else seg
+                wt = (s >= 1).to(torch.float32)
+                tc = ((s == 1) | (s == 3)).to(torch.float32)
+                et = (s == 3).to(torch.float32)
+                target = torch.stack([wt, tc, et], dim=0)
+            else:
+                s = np.squeeze(seg, axis=0) if seg.ndim == 4 else seg
+                wt = (s >= 1).astype(np.float32)
+                tc = ((s == 1) | (s == 3)).astype(np.float32)
+                et = (s == 3).astype(np.float32)
+                target = np.stack([wt, tc, et], axis=0)
+
+            d[self.target_key] = target
+        return d
 
 
-def model_to_raw_labels(seg: np.ndarray) -> np.ndarray:
+def region_to_multiclass_mask(
+    pred_3ch: Union[torch.Tensor, np.ndarray],
+    threshold: float = 0.5
+) -> np.ndarray:
     """
-    Map model predicted classes back to official BraTS raw labels:
-      0 -> 0 (Background)
-      1 -> 1 (NCR)
-      2 -> 2 (ED)
-      3 -> 4 (ET)
-    """
-    out = np.zeros_like(seg, dtype=np.uint8)
-    out[seg == 1] = 1
-    out[seg == 2] = 2
-    out[seg == 3] = 4
-    return out
+    Invert model predicted 3-region channels back to official BraTS raw labels:
+      WT (Whole Tumor) : channel 0
+      TC (Tumor Core)  : channel 1
+      ET (Enhancing)   : channel 2
 
-
-def normalize_intensity(volume: np.ndarray) -> np.ndarray:
-    """
-    Z-score intensity normalization on non-zero brain voxels.
-    Background (intensity == 0) remains 0.0.
-    """
-    out = np.zeros_like(volume, dtype=np.float32)
-    mask = volume > 0
-    if np.any(mask):
-        mean = np.mean(volume[mask])
-        std = np.std(volume[mask])
-        if std > 1e-6:
-            out[mask] = (volume[mask] - mean) / std
-        else:
-            out[mask] = volume[mask] - mean
-    return out
-
-
-def extract_brain_bbox(volume_4ch: np.ndarray, margin: int = 5) -> Tuple[slice, slice, slice]:
-    """
-    Compute minimal 3D bounding box enclosing the brain to remove empty background padding.
-    volume_4ch: shape (4, D, H, W)
-    """
-    # Any channel non-zero
-    mask = np.any(volume_4ch > 0, axis=0)
-    coords = np.argwhere(mask)
-    if coords.size == 0:
-        return slice(None), slice(None), slice(None)
-
-    d_min, h_min, w_min = coords.min(axis=0)
-    d_max, h_max, w_max = coords.max(axis=0) + 1
-
-    D, H, W = mask.shape
-    d_min = max(0, d_min - margin)
-    h_min = max(0, h_min - margin)
-    w_min = max(0, w_min - margin)
-
-    d_max = min(D, d_max + margin)
-    h_max = min(H, h_max + margin)
-    w_max = min(W, w_max + margin)
-
-    return slice(d_min, d_max), slice(h_min, h_max), slice(w_min, w_max)
-
-
-def sample_patch_coords(
-    volume_shape: Tuple[int, int, int],
-    patch_size: Tuple[int, int, int],
-    seg: Optional[np.ndarray] = None,
-    p_foreground: float = 0.75
-) -> Tuple[int, int, int]:
-    """
-    Sample top-left corner coordinates (d, h, w) for a 3D patch.
-    If p_foreground and seg contains tumor voxels, center the patch around a tumor voxel.
-    """
-    D, H, W = volume_shape
-    pd, ph, pw = patch_size
-
-    # Maximum starting index
-    max_d = max(0, D - pd)
-    max_h = max(0, H - ph)
-    max_w = max(0, W - pw)
-
-    if seg is not None and random.random() < p_foreground:
-        fg_indices = np.argwhere(seg > 0)
-        if len(fg_indices) > 0:
-            center_idx = random.randint(0, len(fg_indices) - 1)
-            cd, ch, cw = fg_indices[center_idx]
-            # Center the patch on this foreground voxel with boundary clamping
-            d = min(max(0, cd - pd // 2), max_d)
-            h = min(max(0, ch - ph // 2), max_h)
-            w = min(max(0, cw - pw // 2), max_w)
-            return int(d), int(h), int(w)
-
-    d = random.randint(0, max_d) if max_d > 0 else 0
-    h = random.randint(0, max_h) if max_h > 0 else 0
-    w = random.randint(0, max_w) if max_w > 0 else 0
-    return int(d), int(h), int(w)
-
-
-def apply_augmentations_3d(
-    image: np.ndarray,
-    seg: Optional[np.ndarray] = None
-) -> Tuple[np.ndarray, Optional[np.ndarray]]:
-    """
-    Apply random 3D spatial & intensity augmentations to image (4, D, H, W) and seg (D, H, W).
-    """
-    # 1. Random 3D Flips
-    for axis_idx, axis in enumerate([1, 2, 3]):  # D, H, W axes of image
-        if random.random() < 0.5:
-            image = np.flip(image, axis=axis)
-            if seg is not None:
-                seg = np.flip(seg, axis=axis_idx)
-
-    # 2. Random 90-degree rotations in H-W (axial) plane
-    if random.random() < 0.5:
-        k = random.choice([1, 2, 3])
-        image = np.rot90(image, k, axes=(2, 3))
-        if seg is not None:
-            seg = np.rot90(seg, k, axes=(1, 2))
-
-    # 3. Random intensity scale and shift
-    if random.random() < 0.3:
-        scale = random.uniform(0.9, 1.1)
-        shift = random.uniform(-0.1, 0.1)
-        image = image * scale + shift
-
-    # 4. Small Gaussian noise
-    if random.random() < 0.2:
-        noise = np.random.normal(0, 0.02, image.shape).astype(np.float32)
-        image = image + noise
-
-    image = np.ascontiguousarray(image)
-    if seg is not None:
-        seg = np.ascontiguousarray(seg)
-
-    return image, seg
-
-
-class BraTS2020Dataset(Dataset):
-    """
-    PyTorch Dataset for BraTS 2020 Multi-Modal Tumor Segmentation.
+    Standard BraTS Hierarchy:
+      - 0: Background
+      - 2: Peritumoral Edema (WT \ TC)
+      - 1: Necrotic & Non-Enhancing Core (TC \ ET)
+      - 4: Enhancing Tumor (ET)
 
     Args:
-        data_dir: Root directory containing subject folders (e.g. MICCAI_BraTS2020_TrainingData)
-        patch_size: 3D patch dimensions (D, H, W), default: (96, 96, 96) for RTX 3050 6GB
-        is_training: If True, applies random foreground-biased patch sampling and augmentations
-        samples_per_volume: Number of patches extracted per volume per epoch
-        p_foreground: Probability of sampling a patch centered on tumor tissue (default: 0.75)
+        pred_3ch: Tensor or ndarray of shape (3, D, H, W) with probabilities or logits.
+        threshold: Binarization threshold (default: 0.5)
+
+    Returns:
+        Multi-class segmentation mask of shape (D, H, W) with values in {0, 1, 2, 4}.
+    """
+    if isinstance(pred_3ch, torch.Tensor):
+        pred_3ch = pred_3ch.detach().cpu().numpy()
+
+    if pred_3ch.ndim != 4 or pred_3ch.shape[0] != 3:
+        raise ValueError(f"Expected shape (3, D, H, W), got {pred_3ch.shape}")
+
+    wt = pred_3ch[0] >= threshold
+    tc = pred_3ch[1] >= threshold
+    et = pred_3ch[2] >= threshold
+
+    out = np.zeros(pred_3ch.shape[1:], dtype=np.uint8)
+    # BraTS Hierarchical Assignment
+    out[wt] = 2       # Whole Tumor area defaults to Edema (2)
+    out[tc] = 1       # Tumor Core overrides to Necrotic Core (1)
+    out[et] = 4       # Enhancing Tumor overrides to ET (4)
+
+    return out
+
+
+class BraTSDataset(Dataset):
+    """
+    Lazy-loading PyTorch Dataset for preprocessed BraTS .npz files.
+    Conserves laptop memory by loading volumes from disk only on demand.
+
+    Args:
+        patient_ids: List of BraTS subject IDs (e.g. ['BraTS20_Training_001', ...])
+        processed_dir: Directory containing <patient_id>.npz files
+        transform: MONAI transformation pipeline to apply to volume dict
     """
     def __init__(
         self,
-        data_dir: str,
-        patch_size: Tuple[int, int, int] = (96, 96, 96),
-        is_training: bool = True,
-        samples_per_volume: int = 4,
-        p_foreground: float = 0.75
+        patient_ids: List[str],
+        processed_dir: str = "backend/data/processed",
+        transform: Optional[Compose] = None
     ):
         super().__init__()
-        self.data_dir = data_dir
-        self.patch_size = patch_size
-        self.is_training = is_training
-        self.samples_per_volume = samples_per_volume
-        self.p_foreground = p_foreground
+        self.patient_ids = sorted(patient_ids)
+        self.processed_dir = processed_dir
+        self.transform = transform
 
-        self.subject_paths = self._find_subjects()
-        if len(self.subject_paths) == 0:
-            print(f"Warning: No BraTS subject folders found in '{data_dir}'. Use generate_synthetic_case() for testing.")
+        # Validate that corresponding files exist
+        self.valid_ids = []
+        for pid in self.patient_ids:
+            fpath = os.path.join(self.processed_dir, f"{pid}.npz")
+            if os.path.exists(fpath):
+                self.valid_ids.append(pid)
 
-    def _find_subjects(self) -> List[str]:
-        """Find valid BraTS subject directories."""
-        if not os.path.exists(self.data_dir):
-            return []
-        subjects = []
-        for entry in os.listdir(self.data_dir):
-            full_path = os.path.join(self.data_dir, entry)
-            if os.path.isdir(full_path) and not entry.startswith('.'):
-                # Verify at least one modality exists
-                has_mod = any(len(glob.glob(os.path.join(full_path, f"*{m}.nii*"))) > 0 for m in MODALITIES)
-                if has_mod:
-                    subjects.append(full_path)
-        return sorted(subjects)
+        if len(self.valid_ids) == 0:
+            raise FileNotFoundError(
+                f"No valid .npz files found in '{processed_dir}' for provided {len(patient_ids)} patient IDs. "
+                "Run 'python backend/prepare_data.py' first."
+            )
 
     def __len__(self) -> int:
-        return len(self.subject_paths) * (self.samples_per_volume if self.is_training else 1)
+        return len(self.valid_ids)
 
-    def _load_subject_volume(self, subject_dir: str) -> Tuple[np.ndarray, Optional[np.ndarray], Dict]:
-        """Load 4 modalities and segmentation for a given subject."""
-        modality_arrays = []
-        affine = None
-        header_meta = {}
+    def __getitem__(self, idx: int) -> Union[Dict, List[Dict]]:
+        pid = self.valid_ids[idx]
+        npz_path = os.path.join(self.processed_dir, f"{pid}.npz")
 
-        for mod in MODALITIES:
-            pattern = os.path.join(subject_dir, f"*{mod}.nii*")
-            files = glob.glob(pattern)
-            if len(files) == 0:
-                raise FileNotFoundError(f"Missing {mod} modality in {subject_dir}")
-            nii = nib.load(files[0])
-            data = nii.get_fdata(dtype=np.float32)
-            if affine is None:
-                affine = nii.affine
-                header_meta = {'zooms': nii.header.get_zooms()}
-            # BraTS NIfTI is typically (240, 240, 155). Transpose to (155, 240, 240) -> (D, H, W)
-            if data.ndim == 3 and data.shape == (240, 240, 155):
-                data = np.transpose(data, (2, 0, 1))
-            data = normalize_intensity(data)
-            modality_arrays.append(data)
+        with np.load(npz_path) as npz:
+            image = npz["image"].astype(np.float32)         # Shape: (4, D, H, W)
+            seg = npz["seg"][None, ...].astype(np.float32)  # Shape: (1, D, H, W)
+            affine = npz["affine"] if "affine" in npz else np.eye(4)
+            bbox = npz["bbox"] if "bbox" in npz else np.zeros(6, dtype=int)
 
-        volume_4ch = np.stack(modality_arrays, axis=0)  # Shape: (4, D, H, W)
+        item = {
+            "image": image,
+            "seg": seg,
+            "patient_id": pid,
+            "affine": affine,
+            "bbox": bbox
+        }
 
-        # Load segmentation mask
-        seg_pattern = os.path.join(subject_dir, "*seg.nii*")
-        seg_files = glob.glob(seg_pattern)
-        seg_data = None
-        if len(seg_files) > 0:
-            seg_nii = nib.load(seg_files[0])
-            raw_seg = seg_nii.get_fdata(dtype=np.float32)
-            if raw_seg.ndim == 3 and raw_seg.shape == (240, 240, 155):
-                raw_seg = np.transpose(raw_seg, (2, 0, 1))
-            seg_data = raw_to_model_labels(raw_seg)
+        if self.transform is not None:
+            item = self.transform(item)
 
-        return volume_4ch, seg_data, {'affine': affine, 'meta': header_meta}
-
-    def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
-        subj_idx = idx // self.samples_per_volume if self.is_training else idx
-        subj_dir = self.subject_paths[subj_idx]
-
-        volume_4ch, seg_data, info = self._load_subject_volume(subj_dir)
-        D, H, W = volume_4ch.shape[1:]
-
-        if self.is_training:
-            # Sample patch
-            d, h, w = sample_patch_coords(
-                (D, H, W), self.patch_size, seg=seg_data, p_foreground=self.p_foreground
-            )
-            pd, ph, pw = self.patch_size
-            patch_img = volume_4ch[:, d:d+pd, h:h+ph, w:w+pw]
-            patch_seg = seg_data[d:d+pd, h:h+ph, w:w+pw] if seg_data is not None else None
-
-            # Apply augmentations
-            patch_img, patch_seg = apply_augmentations_3d(patch_img, patch_seg)
-
-            item = {
-                'image': torch.from_numpy(patch_img).float(),
-                'subject': os.path.basename(subj_dir)
-            }
-            if patch_seg is not None:
-                item['seg'] = torch.from_numpy(patch_seg).long()
-            return item
-        else:
-            # Return full volume for evaluation / inference
-            item = {
-                'image': torch.from_numpy(volume_4ch).float(),
-                'subject': os.path.basename(subj_dir)
-            }
-            if seg_data is not None:
-                item['seg'] = torch.from_numpy(seg_data).long()
-            return item
+        return item
 
 
-def generate_synthetic_case(
-    output_dir: str,
-    subject_id: str = "BraTS20_Synthetic_001",
-    shape: Tuple[int, int, int] = (240, 240, 155)
-) -> str:
+def get_brats_transforms(
+    patch_size: Tuple[int, int, int] = (96, 96, 96),
+    is_training: bool = True,
+    pos_sample_ratio: float = 0.67,
+    num_samples: int = 1
+) -> Compose:
     """
-    Generate realistic synthetic BraTS 2020 multi-modal volume and ground-truth segmentation.
-    Creates:
-      <subject_id>_t1.nii.gz
-      <subject_id>_t1ce.nii.gz
-      <subject_id>_t2.nii.gz
-      <subject_id>_flair.nii.gz
-      <subject_id>_seg.nii.gz
+    Build MONAI Compose transforms pipeline for BraTS 2020.
+
+    Args:
+        patch_size: 3D patch dimensions (default: 96^3, configurable to 128^3)
+        is_training: If True, applies random foreground crops and augmentations
+        pos_sample_ratio: Ratio for tumor-containing patch oversampling (0.67 = 2:1 ratio)
+        num_samples: Number of patches extracted per volume per pass
+
+    Returns:
+        MONAI Compose pipeline.
     """
-    os.makedirs(output_dir, exist_ok=True)
-    subj_folder = os.path.join(output_dir, subject_id)
-    os.makedirs(subj_folder, exist_ok=True)
+    spatial_size = tuple(patch_size)
 
-    nx, ny, nz = shape
-    cx, cy, cz = nx // 2, ny // 2, nz // 2
+    if is_training:
+        # Compute pos / neg ratio weights
+        pos_weight = float(pos_sample_ratio)
+        neg_weight = max(1e-4, 1.0 - pos_weight)
 
-    # Coordinate grids
-    x = np.linspace(-1, 1, nx, dtype=np.float32)[:, None, None]
-    y = np.linspace(-1, 1, ny, dtype=np.float32)[None, :, None]
-    z = np.linspace(-1, 1, nz, dtype=np.float32)[None, None, :]
+        transforms = [
+            # 1. Pad spatial dimensions if smaller than patch size
+            SpatialPadd(keys=["image", "seg"], spatial_size=spatial_size, mode="constant"),
 
-    r_brain = (x / 0.8)**2 + (y / 0.88)**2 + (z / 0.75)**2
-    brain_mask = r_brain <= 1.0
+            # 2. Random 3D patch crop biased towards foreground tumor voxels
+            RandCropByPosNegLabeld(
+                keys=["image", "seg"],
+                label_key="seg",
+                spatial_size=spatial_size,
+                pos=pos_weight,
+                neg=neg_weight,
+                num_samples=num_samples,
+                image_key="image",
+                image_threshold=0
+            ),
 
-    # Base brain parenchymal tissue intensities
-    parenchyma = np.where(brain_mask, 100.0 + 30.0 * np.sin(x * 5) * np.cos(y * 5), 0.0).astype(np.float32)
+            # 3. Random 3D Flips across all spatial axes
+            RandFlipd(keys=["image", "seg"], prob=0.5, spatial_axis=0),
+            RandFlipd(keys=["image", "seg"], prob=0.5, spatial_axis=1),
+            RandFlipd(keys=["image", "seg"], prob=0.5, spatial_axis=2),
 
-    # Ventricles (CSF)
-    r_vent = (np.abs(x) / 0.15)**2 + ((y + 0.05) / 0.35)**2 + (z / 0.3)**2
-    vent_mask = brain_mask & (r_vent <= 1.0) & (np.abs(x) > 0.02)
+            # 4. Light intensity augmentations (applied only to image, never to seg)
+            RandShiftIntensityd(keys=["image"], offsets=0.1, prob=0.5),
+            RandScaleIntensityd(keys=["image"], factors=0.1, prob=0.5),
 
-    # Lesion location (right frontal-parietal region)
-    lx, ly, lz = 0.28, 0.15, 0.20
-    lr_x, lr_y, lr_z = 0.18, 0.15, 0.16
-    r_tumor = ((x - lx) / lr_x)**2 + ((y - ly) / lr_y)**2 + ((z - lz) / lr_z)**2
+            # 5. Convert segmentation mask to 3 binary region channels (WT, TC, ET)
+            ConvertToBraTSTargetsd(keys=["seg"], target_key="target"),
 
-    # BraTS Labels:
-    # 0: Background
-    # 1: Necrotic Core (NCR) inside r_tumor < 0.32
-    # 4: Enhancing Tumor (ET) ring: 0.32 <= r_tumor < 0.65
-    # 2: Peritumoral Edema (ED) outer rim: 0.65 <= r_tumor <= 1.0
-    seg = np.zeros(shape, dtype=np.uint8)
-    seg[brain_mask & (r_tumor <= 1.0)] = 2        # Edema (ED = 2)
-    seg[brain_mask & (r_tumor < 0.65)] = 4        # Enhancing Tumor (ET = 4)
-    seg[brain_mask & (r_tumor < 0.30)] = 1        # Necrotic Core (NCR = 1)
+            # 6. Ensure PyTorch float tensors
+            EnsureTyped(keys=["image", "target", "seg"], dtype=torch.float32)
+        ]
+    else:
+        # Validation / Evaluation Pipeline
+        transforms = [
+            SpatialPadd(keys=["image", "seg"], spatial_size=spatial_size, mode="constant"),
+            ConvertToBraTSTargetsd(keys=["seg"], target_key="target"),
+            EnsureTyped(keys=["image", "target", "seg"], dtype=torch.float32)
+        ]
 
-    # Modality specific signals:
-    # T1: CSF dark, brain gray/white, tumor isointense/hypointense
-    t1 = parenchyma.copy()
-    t1[vent_mask] = 20.0
-    t1[seg == 1] = 30.0   # NCR dark
-    t1[seg == 2] = 70.0   # Edema slightly dark on T1
-    t1[seg == 4] = 95.0
+    return Compose(transforms)
 
-    # T1ce: Enhancing tumor (ET = 4) shows marked hyperintensity
-    t1ce = t1.copy()
-    t1ce[seg == 4] = 220.0  # Hyperintense contrast uptake
 
-    # T2: CSF hyperintense, Edema hyperintense
-    t2 = parenchyma * 0.8
-    t2[vent_mask] = 240.0
-    t2[seg == 2] = 210.0   # Edema bright on T2
-    t2[seg == 1] = 160.0
-    t2[seg == 4] = 140.0
+def get_brats_dataloaders(
+    config_path: str = "backend/config.yaml"
+) -> Tuple[DataLoader, DataLoader]:
+    """
+    Factory function to construct training and validation PyTorch DataLoaders.
 
-    # FLAIR: CSF suppressed (dark), Edema and tumor core bright
-    flair = parenchyma * 0.85
-    flair[vent_mask] = 15.0  # CSF suppressed
-    flair[seg == 2] = 230.0  # Edema hyperintense on FLAIR
-    flair[seg == 4] = 180.0
-    flair[seg == 1] = 120.0
+    Args:
+        config_path: Path to backend/config.yaml
 
-    # Standard 1x1x1 mm affine matrix
-    affine = np.diag([1.0, 1.0, 1.0, 1.0])
+    Returns:
+        Tuple of (train_loader, val_loader)
+    """
+    with open(config_path, "r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
 
-    # Save NIfTI files
-    files = {
-        f"{subject_id}_t1.nii.gz": t1,
-        f"{subject_id}_t1ce.nii.gz": t1ce,
-        f"{subject_id}_t2.nii.gz": t2,
-        f"{subject_id}_flair.nii.gz": flair,
-        f"{subject_id}_seg.nii.gz": seg
-    }
+    data_cfg = cfg.get("data", {})
+    train_cfg = cfg.get("training", {})
 
-    for fname, arr in files.items():
-        fpath = os.path.join(subj_folder, fname)
-        img = nib.Nifti1Image(arr, affine)
-        nib.save(img, fpath)
+    processed_dir = data_cfg.get("processed_dir", "backend/data/processed")
+    split_file = data_cfg.get("split_file", "backend/data/split.json")
 
-    return subj_folder
+    patch_size = tuple(train_cfg.get("patch_size", [96, 96, 96]))
+    batch_size = train_cfg.get("batch_size", 1)
+    num_workers = train_cfg.get("num_workers", 0)  # 0 recommended on Windows
+    pos_sample_ratio = train_cfg.get("pos_sample_ratio", 0.67)
+
+    if not os.path.exists(split_file):
+        raise FileNotFoundError(
+            f"Split file '{split_file}' not found. Run 'python backend/prepare_data.py' first."
+        )
+
+    with open(split_file, "r", encoding="utf-8") as f:
+        split_data = json.load(f)
+
+    train_pids = split_data.get("train", [])
+    val_pids = split_data.get("val", [])
+
+    train_transforms = get_brats_transforms(
+        patch_size=patch_size,
+        is_training=True,
+        pos_sample_ratio=pos_sample_ratio,
+        num_samples=1
+    )
+    val_transforms = get_brats_transforms(
+        patch_size=patch_size,
+        is_training=False
+    )
+
+    train_ds = BraTSDataset(patient_ids=train_pids, processed_dir=processed_dir, transform=train_transforms)
+    val_ds = BraTSDataset(patient_ids=val_pids, processed_dir=processed_dir, transform=val_transforms)
+
+    train_loader = DataLoader(
+        train_ds,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        collate_fn=list_data_collate,
+        pin_memory=torch.cuda.is_available()
+    )
+
+    val_loader = DataLoader(
+        val_ds,
+        batch_size=1,
+        shuffle=False,
+        num_workers=num_workers,
+        collate_fn=list_data_collate,
+        pin_memory=torch.cuda.is_available()
+    )
+
+    return train_loader, val_loader
+
+
+if __name__ == "__main__":
+    print("=" * 60)
+    print(" BrainVision 3D - BraTS 2020 MONAI DataLoader Self-Test")
+    print("=" * 60)
+
+    config_file = "backend/config.yaml"
+    try:
+        train_loader, val_loader = get_brats_dataloaders(config_file)
+        print(f"Train batches: {len(train_loader)} | Val volumes: {len(val_loader)}")
+
+        # Fetch one training batch
+        batch = next(iter(train_loader))
+        img = batch["image"]
+        target = batch["target"]
+        seg = batch["seg"]
+        pid = batch["patient_id"]
+
+        print(f"Batch Loaded for Subject: {pid}")
+        print(f"  Input  Image  Shape : {tuple(img.shape)} (dtype: {img.dtype})")
+        print(f"  Target Regions Shape: {tuple(target.shape)} (dtype: {target.dtype})")
+        print(f"  Single Seg Mask Shape: {tuple(seg.shape)} (dtype: {seg.dtype})")
+
+        wt_voxels = int(torch.sum(target[0, 0]))
+        tc_voxels = int(torch.sum(target[0, 1]))
+        et_voxels = int(torch.sum(target[0, 2]))
+
+        print(f"  Sampled Patch Target Voxel Counts:")
+        print(f"    - Whole Tumor (WT: 1+2+3): {wt_voxels:,} voxels")
+        print(f"    - Tumor Core  (TC: 1+3)  : {tc_voxels:,} voxels")
+        print(f"    - Enhancing   (ET: 3)    : {et_voxels:,} voxels")
+
+        # Test region inversion helper
+        reconstructed_mask = region_to_multiclass_mask(target[0])
+        print(f"  Reconstructed Multi-Class Unique Labels: {np.unique(reconstructed_mask)}")
+        print("DataLoader self-test PASSED successfully!")
+    except Exception as e:
+        print(f"DataLoader self-test encountered an error: {e}")
+    print("=" * 60)
