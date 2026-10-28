@@ -63,6 +63,8 @@ def parse_args():
                         help="Disable Automatic Mixed Precision (AMP)")
     parser.add_argument("--device", type=str, default="auto",
                         help="'cuda', 'cpu', or 'auto'")
+    parser.add_argument("--resume", type=str, default=None,
+                        help="Path to checkpoint (.pth) to resume training from, or 'auto' for latest_model.pth")
     parser.add_argument("--max_train_batches", type=int, default=None,
                         help="Limit train batches per epoch (for quick validation runs)")
     parser.add_argument("--max_val_batches", type=int, default=None,
@@ -271,9 +273,44 @@ def main():
     os.makedirs(save_dir, exist_ok=True)
     best_dice = -1.0
     history = []
+    start_epoch = 1
+
+    # Resume from checkpoint if requested
+    resume_path = args.resume
+    if resume_path == "auto":
+        auto_candidate = os.path.join(save_dir, "latest_model.pth")
+        if os.path.exists(auto_candidate):
+            resume_path = auto_candidate
+
+    if resume_path and os.path.isfile(resume_path):
+        print(f"Loading checkpoint from: '{resume_path}'...")
+        ckpt = torch.load(resume_path, map_location=device, weights_only=False)
+        if "model_state_dict" in ckpt:
+            model.load_state_dict(ckpt["model_state_dict"])
+        if "optimizer_state_dict" in ckpt:
+            try:
+                optimizer.load_state_dict(ckpt["optimizer_state_dict"])
+            except Exception as e:
+                print(f"Note: Could not restore optimizer state ({e}), re-initializing.")
+        if "scheduler_state_dict" in ckpt:
+            try:
+                scheduler.load_state_dict(ckpt["scheduler_state_dict"])
+            except Exception:
+                pass
+        start_epoch = ckpt.get("epoch", 0) + 1
+        best_dice = ckpt.get("val_mean_dice", -1.0)
+        history_candidate = os.path.join(save_dir, "train_history.json")
+        if os.path.isfile(history_candidate):
+            try:
+                with open(history_candidate, "r") as hf:
+                    history = json.load(hf)
+            except Exception:
+                pass
+        print(f"Resumed successfully at Epoch {start_epoch} (Prior Best Mean Dice: {best_dice:.4f}).\n")
+
     start_time = time.time()
 
-    for epoch in range(1, epochs + 1):
+    for epoch in range(start_epoch, epochs + 1):
         ep_start = time.time()
 
         train_metrics = train_one_epoch(
