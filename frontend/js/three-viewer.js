@@ -448,7 +448,7 @@ window.ThreeViewer = (function() {
           let matColor = COLORS.tumorUnified;
           if (labelId === 1) matColor = COLORS.ncr;      // Necrotic Core (Cyan)
           else if (labelId === 2) matColor = COLORS.ed;  // Edema (Amber)
-          else if (labelId === 3) matColor = COLORS.et;  // Enhancing Tumor (Red)
+          else if (labelId === 3 || labelId === 4) matColor = COLORS.et;  // Enhancing Tumor (Red)
 
           const mat = new THREE.MeshStandardMaterial({
             color: matColor,
@@ -765,8 +765,13 @@ window.ThreeViewer = (function() {
   function setComponentVisibility(labelId, visible) {
     if (tumorGroup) {
       tumorGroup.children.forEach(mesh => {
-        if (mesh.userData && mesh.userData.labelId === labelId) {
-          mesh.visible = !!visible;
+        if (mesh.userData && mesh.userData.labelId !== undefined) {
+          const mLabel = mesh.userData.labelId;
+          const match = (mLabel === labelId) ||
+                        ((labelId === 3 || labelId === 4) && (mLabel === 3 || mLabel === 4));
+          if (match) {
+            mesh.visible = !!visible;
+          }
         }
       });
     }

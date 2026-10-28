@@ -29,6 +29,26 @@ window.MriViewer = (function() {
   // High-fidelity synthetic brain cache
   let syntheticVolume = null;
 
+  // Active tumor component visibility filters
+  const componentVisibility = {
+    1: true, // NCR
+    2: true, // ED
+    3: true, // ET (model)
+    4: true  // ET (BraTS raw)
+  };
+
+  function setComponentVisibility(labelId, visible) {
+    componentVisibility[labelId] = !!visible;
+    if (labelId === 3 || labelId === 4) {
+      componentVisibility[3] = !!visible;
+      componentVisibility[4] = !!visible;
+    }
+  }
+
+  function isComponentVisible(label) {
+    return componentVisibility[label] !== false;
+  }
+
   function initSyntheticBrain(nx = 215, ny = 256, nz = 215) {
     if (syntheticVolume) return syntheticVolume;
     const voxels = new Float32Array(nx * ny * nz);
@@ -304,7 +324,7 @@ window.MriViewer = (function() {
         const rowOffset = zOffset + y * nx;
         for (let x = 0; x < nx; x++) {
           const label = mask[rowOffset + x];
-          if (label > 0) {
+          if (label > 0 && isComponentVisible(label)) {
             hasTumorOnSlice = true;
             if (label === 1) { // NCR (Cyan)
               data[ptr] = 6; data[ptr+1] = 182; data[ptr+2] = 212; data[ptr+3] = 190;
@@ -326,7 +346,7 @@ window.MriViewer = (function() {
 
         for (let y = 0; y < ny; y++) {
           const label = mask[zOffset + y * nx + x];
-          if (label > 0) {
+          if (label > 0 && isComponentVisible(label)) {
             hasTumorOnSlice = true;
             if (label === 1) {
               data[ptr] = 6; data[ptr+1] = 182; data[ptr+2] = 212; data[ptr+3] = 190;
@@ -348,7 +368,7 @@ window.MriViewer = (function() {
 
         for (let x = 0; x < nx; x++) {
           const label = mask[zOffset + x];
-          if (label > 0) {
+          if (label > 0 && isComponentVisible(label)) {
             hasTumorOnSlice = true;
             if (label === 1) {
               data[ptr] = 6; data[ptr+1] = 182; data[ptr+2] = 212; data[ptr+3] = 190;
@@ -487,7 +507,7 @@ window.MriViewer = (function() {
     if (intensity < (meta.minVoxel + 10)) regionName = 'Background / Air';
     else if (label === 1) regionName = 'Necrotic Core (NCR)';
     else if (label === 2) regionName = 'Peritumoral Edema (ED)';
-    else if (label === 3) regionName = 'Enhancing Tumor (ET)';
+    else if (label === 3 || label === 4) regionName = 'Enhancing Tumor (ET)';
 
     return {
       voxel: { x: targetX, y: targetY, z: targetZ },
@@ -505,6 +525,7 @@ window.MriViewer = (function() {
   return {
     renderSlice,
     renderRealSegmentationOverlay,
+    setComponentVisibility,
     toggleCrosshair,
     inspectVoxelAtCanvas
   };

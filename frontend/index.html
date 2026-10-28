@@ -354,15 +354,16 @@
                     <p class="upload-subheading">Drag and drop your DICOM or NIfTI dataset here</p>
                   </div>
                   <button class="btn-browse-cyber" id="btn-browse-files">Browse Files</button>
-                  <button class="btn-sample-load" id="btn-load-sample" title="Load High-Res Anatomical MRI Sample">Load Sample MNI152</button>
+                  <button class="btn-sample-load" id="btn-load-sample" title="Load High-Res Anatomical MRI Sample">Load MNI152</button>
+                  <button class="btn-sample-load active" id="btn-load-brats-sample" title="Load Multi-Modal BraTS 2020 Dataset (T1, T1ce, T2, FLAIR + Segmentation)">Load BraTS 2020 Case</button>
                 </div>
 
                 <div class="upload-right-formats">
                   <span class="formats-label">Supported formats</span>
                   <div class="formats-pills">
+                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> BraTS 2020 (T1, T1ce, T2, FLAIR, _seg)</span>
+                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> NIfTI (.nii / .nii.gz)</span>
                     <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> DICOM (.dcm)</span>
-                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> NIfTI (.nii)</span>
-                    <span class="format-pill"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Compressed NIfTI (.nii.gz)</span>
                   </div>
                 </div>
               </div>
@@ -379,6 +380,17 @@
                 </div>
 
                 <div class="control-card-body">
+                  <!-- BRATS 2020 MODALITY SELECTOR -->
+                  <div class="control-sub-section mb-2" id="modality-selector-section">
+                    <span class="section-micro-label">BraTS MRI Modality</span>
+                    <div class="modality-pills-row">
+                      <button class="modality-pill-btn active" data-modality="flair" id="btn-mod-flair" title="FLAIR: Fluid Attenuated Inversion Recovery (highlights peritumoral edema)">FLAIR</button>
+                      <button class="modality-pill-btn" data-modality="t1ce" id="btn-mod-t1ce" title="T1ce: T1 with Gadolinium Contrast (highlights enhancing tumor core)">T1ce</button>
+                      <button class="modality-pill-btn" data-modality="t1" id="btn-mod-t1" title="T1: T1-weighted Spin Echo (anatomical reference)">T1</button>
+                      <button class="modality-pill-btn" data-modality="t2" id="btn-mod-t2" title="T2: T2-weighted Fast Spin Echo (edema & fluid)">T2</button>
+                    </div>
+                  </div>
+
                   <!-- LAYERS SECTION -->
                   <div class="control-sub-section">
                     <span class="section-micro-label">Layers</span>
@@ -395,7 +407,7 @@
 
                     <div class="layer-toggle-row">
                       <div class="layer-title-left">
-                        <span>Tumor (Segmentation)</span>
+                        <span>Tumor (BraTS Mask)</span>
                       </div>
                       <label class="cyber-switch">
                         <input type="checkbox" id="toggle-tumor">
@@ -510,22 +522,22 @@
 
                     <!-- Multiclass Components Checklist -->
                     <div class="tumor-components-box mt-2" id="tumor-components-box">
-                      <span class="section-micro-label">Tumor Components</span>
+                      <span class="section-micro-label">BraTS Tumor Components</span>
                       <div class="components-checklist">
                         <label class="component-check-item">
-                          <input type="checkbox" id="check-comp-et" checked data-label="3">
+                          <input type="checkbox" id="check-comp-et" checked data-label="4">
                           <span class="comp-dot red"></span>
-                          <span class="comp-name">Enhancing Tumor (ET)</span>
+                          <span class="comp-name">Enhancing Tumor (ET) [4]</span>
                         </label>
                         <label class="component-check-item">
                           <input type="checkbox" id="check-comp-ed" checked data-label="2">
                           <span class="comp-dot yellow"></span>
-                          <span class="comp-name">Peritumoral Edema (ED)</span>
+                          <span class="comp-name">Peritumoral Edema (ED) [2]</span>
                         </label>
                         <label class="component-check-item">
                           <input type="checkbox" id="check-comp-ncr" checked data-label="1">
                           <span class="comp-dot cyan"></span>
-                          <span class="comp-name">Necrotic Core (NCR)</span>
+                          <span class="comp-name">Necrotic Core (NCR) [1]</span>
                         </label>
                       </div>
                     </div>
@@ -696,31 +708,31 @@
               <div class="analysis-card">
                 <h3>Lesion Volumetrics Breakdown</h3>
                 <div class="volume-stat-hero">
-                  <div class="big-volume-num">14.82 <span class="unit">cm³</span></div>
-                  <div class="volume-subtext">Total Gross Tumor Volume (GTV) identified in right frontal-parietal region.</div>
+                  <div class="big-volume-num" id="stat-gtv-num">14.82 <span class="unit">cm³</span></div>
+                  <div class="volume-subtext" id="stat-gtv-sub">Total Gross Tumor Volume (GTV) identified in right frontal-parietal region.</div>
                 </div>
 
                 <div class="progress-breakdown-list">
                   <div class="progress-item">
                     <div class="progress-labels">
-                      <span>Enhancing Tumor Core (ET)</span>
-                      <strong>6.4 cm³ (43.2%)</strong>
+                      <span>Enhancing Tumor Core (ET) [Label 4]</span>
+                      <strong id="stat-et-val">6.4 cm³ (43.2%)</strong>
                     </div>
-                    <div class="progress-bar-track"><div class="bar-fill red" style="width: 43.2%"></div></div>
+                    <div class="progress-bar-track"><div class="bar-fill red" id="stat-et-bar" style="width: 43.2%"></div></div>
                   </div>
                   <div class="progress-item">
                     <div class="progress-labels">
-                      <span>Peritumoral Edema (ED)</span>
-                      <strong>5.8 cm³ (39.1%)</strong>
+                      <span>Peritumoral Edema (ED) [Label 2]</span>
+                      <strong id="stat-ed-val">5.8 cm³ (39.1%)</strong>
                     </div>
-                    <div class="progress-bar-track"><div class="bar-fill yellow" style="width: 39.1%"></div></div>
+                    <div class="progress-bar-track"><div class="bar-fill yellow" id="stat-ed-bar" style="width: 39.1%"></div></div>
                   </div>
                   <div class="progress-item">
                     <div class="progress-labels">
-                      <span>Necrotic Non-Enhancing Core (NCR/NET)</span>
-                      <strong>2.6 cm³ (17.7%)</strong>
+                      <span>Necrotic Non-Enhancing Core (NCR) [Label 1]</span>
+                      <strong id="stat-ncr-val">2.6 cm³ (17.7%)</strong>
                     </div>
-                    <div class="progress-bar-track"><div class="bar-fill cyan" style="width: 17.7%"></div></div>
+                    <div class="progress-bar-track"><div class="bar-fill cyan" id="stat-ncr-bar" style="width: 17.7%"></div></div>
                   </div>
                 </div>
               </div>
@@ -730,11 +742,11 @@
                 <div class="info-kv-table mt-2">
                   <div class="info-kv-row">
                     <span class="kv-key">Lesion Centroid (RAS)</span>
-                    <span class="kv-val">X: +28.4mm | Y: +12.1mm | Z: +44.6mm</span>
+                    <span class="kv-val" id="stat-centroid-val">X: +28.4mm | Y: +12.1mm | Z: +44.6mm</span>
                   </div>
                   <div class="info-kv-row">
                     <span class="kv-key">Affected Hemisphere</span>
-                    <span class="kv-val">Right Hemisphere (Frontal/Parietal)</span>
+                    <span class="kv-val" id="stat-hemisphere-val">Right Hemisphere (Frontal/Parietal)</span>
                   </div>
                   <div class="info-kv-row">
                     <span class="kv-key">Midline Shift Measurement</span>

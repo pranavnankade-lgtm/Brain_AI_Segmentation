@@ -36,13 +36,23 @@ window.AppState = (function() {
     // Raw 3D volume voxel array: Float32Array of size (nx * ny * nz)
     volume: null,
 
+    // BraTS 2020 Multi-Modal volumes: { t1: Float32Array, t1ce: ..., t2: ..., flair: ... }
+    modalities: {
+      t1: null,
+      t1ce: null,
+      t2: null,
+      flair: null
+    },
+    currentModality: 't1',
+
     // Real 3D AI Segmentation Mask: Uint8Array of size (nx * ny * nz)
-    // 0: background, 1: NCR (Necrotic Core), 2: ED (Edema), 3: ET (Enhancing Tumor)
+    // BraTS 2020 Labels: 0: background, 1: NCR (Necrotic Core), 2: ED (Edema), 4: ET (Enhancing Tumor)
     segmentationMask: null,
+    segmentationMetrics: null,
     segmentationLabels: {
       1: 'Necrotic Core (NCR)',
       2: 'Peritumoral Edema (ED)',
-      3: 'Enhancing Tumor (ET)'
+      4: 'Enhancing Tumor (ET)'
     },
     
     // Viewport control states
@@ -110,9 +120,31 @@ window.AppState = (function() {
     notify();
   }
 
-  function setSegmentationMask(mask, labels = null) {
+  function setModalities(modalitiesMap, active = 't1') {
+    state.modalities = Object.assign({}, state.modalities, modalitiesMap);
+    const chosen = state.modalities[active] ? active : Object.keys(modalitiesMap)[0];
+    if (chosen && state.modalities[chosen]) {
+      state.currentModality = chosen;
+      state.volume = state.modalities[chosen];
+    }
+    notify();
+  }
+
+  function setModality(modName) {
+    const key = modName.toLowerCase();
+    if (state.modalities[key]) {
+      state.currentModality = key;
+      state.volume = state.modalities[key];
+      notify();
+      return true;
+    }
+    return false;
+  }
+
+  function setSegmentationMask(mask, labels = null, metrics = null) {
     state.segmentationMask = mask;
     if (labels) state.segmentationLabels = labels;
+    if (metrics) state.segmentationMetrics = metrics;
     state.viewport.tumorVisible = true;
     state.viewport.tumor3DVisible = true;
     notify();
@@ -146,6 +178,8 @@ window.AppState = (function() {
     setState,
     setDatasetMetadata,
     setVolumeData,
+    setModalities,
+    setModality,
     setSegmentationMask,
     clearSegmentation,
     resetViewport

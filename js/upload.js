@@ -61,10 +61,11 @@ window.UploadManager = (function() {
     selectedFiles = files;
     const first = files[0];
     const isMultiDicom = files.length > 1 && files.every(f => f.name.toLowerCase().endsWith('.dcm'));
+    const isMultiNifti = files.length > 1 && files.some(f => f.name.toLowerCase().includes('.nii'));
 
     const nameDisplay = isMultiDicom 
       ? `${files.length} DICOM Series (${first.name} ...)`
-      : first.name;
+      : (isMultiNifti ? `BraTS Multi-Modal Series (${files.length} files)` : first.name);
     const sizeDisplay = (files.reduce((a, f) => a + f.size, 0) / (1024 * 1024)).toFixed(2) + ' MB';
 
     window.AppState.setState(window.AppState.STATES.LOADING, {
@@ -74,7 +75,9 @@ window.UploadManager = (function() {
 
     try {
       const fname = first.name.toLowerCase();
-      if (fname.endsWith('.nii') || fname.endsWith('.nii.gz')) {
+      if (isMultiNifti) {
+        await window.NiftiParser.parseBraTSSeries(files);
+      } else if (fname.endsWith('.nii') || fname.endsWith('.nii.gz')) {
         await window.NiftiParser.parseNiftiFile(first);
       } else if (fname.endsWith('.dcm') || isMultiDicom) {
         await window.DicomParserModule.parseDicomFiles(files);

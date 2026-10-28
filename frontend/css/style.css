@@ -1576,3 +1576,48 @@ input, select {
 .comp-dot.yellow { background-color: #F59E0B; }
 .comp-dot.cyan { background-color: #06B6D4; }
 
+/* BraTS 2020 Multi-Modal Switcher & Badges */
+.modality-pills-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  background: rgba(15, 23, 42, 0.6);
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.modality-pill-btn {
+  flex: 1;
+  padding: 5px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  background: transparent;
+  color: #94A3B8;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.modality-pill-btn:hover {
+  color: #F8FAFC;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.modality-pill-btn.active {
+  background: #00F0FF;
+  color: #090C10;
+  font-weight: 700;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
+  border-color: #00F0FF;
+}
+
+.btn-sample-load.active {
+  background: rgba(0, 240, 255, 0.15);
+  color: #00F0FF;
+  border-color: rgba(0, 240, 255, 0.4);
+}
+
+
