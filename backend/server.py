@@ -13,7 +13,7 @@ import os
 import io
 import uuid
 import tempfile
-from typing import Optional, Dict
+from typing import Optional, Dict, Tuple
 
 import numpy as np
 import nibabel as nib
