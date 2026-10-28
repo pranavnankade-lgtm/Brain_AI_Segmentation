@@ -155,6 +155,12 @@ document.addEventListener('DOMContentLoaded', () => {
         renderAllViews();
         if (window.ThreeViewer) window.ThreeViewer.handleResize();
       }, 50);
+    } else if (targetId === 'reports') {
+      setTimeout(() => {
+        if (typeof updateDiagnosticReport === 'function') {
+          updateDiagnosticReport();
+        }
+      }, 30);
     }
   }
 
@@ -880,6 +886,139 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // 12b. Diagnostic Structured Reporting & Multi-Planar Snapshots Engine
+  function updateDiagnosticReport() {
+    const state = window.AppState.state;
+    const ds = state.dataset;
+    const metrics = state.segmentationMetrics;
+
+    const repPatientId = document.getElementById('rep-patient-id');
+    const repStudyDate = document.getElementById('rep-study-date');
+    const repModality = document.getElementById('rep-modality');
+    const repDimensions = document.getElementById('rep-dimensions');
+    const repSpacing = document.getElementById('rep-spacing');
+
+    const repWtVol = document.getElementById('rep-wt-vol');
+    const repEtVol = document.getElementById('rep-et-vol');
+    const repEtPct = document.getElementById('rep-et-pct');
+    const repEdVol = document.getElementById('rep-ed-vol');
+    const repEdPct = document.getElementById('rep-ed-pct');
+    const repNcrVol = document.getElementById('rep-ncr-vol');
+    const repNcrPct = document.getElementById('rep-ncr-pct');
+
+    const repCentroid = document.getElementById('rep-centroid');
+    const repHemisphere = document.getElementById('rep-hemisphere');
+
+    const repNarrativeGtv = document.getElementById('rep-narrative-gtv');
+    const repNarrativeHemi = document.getElementById('rep-narrative-hemi');
+    const repNarrativeEt = document.getElementById('rep-narrative-et');
+    const repNarrativeEd = document.getElementById('rep-narrative-ed');
+    const repNarrativeNcr = document.getElementById('rep-narrative-ncr');
+    const repSigDate = document.getElementById('rep-sig-date');
+
+    const todayStr = new Date().toISOString().substring(0, 10);
+    if (repStudyDate) repStudyDate.textContent = todayStr;
+    if (repSigDate) repSigDate.textContent = todayStr;
+
+    // Populate dataset demographics
+    const patientName = ds.fileName ? ds.fileName.replace(/\.[^/.]+$/, "") : "BraTS20_Patient";
+    if (repPatientId) repPatientId.textContent = patientName;
+    if (repDimensions) repDimensions.textContent = `${ds.nx || 240} × ${ds.ny || 240} × ${ds.nz || 155}`;
+    if (repSpacing) repSpacing.textContent = `${(ds.dx || 1.0).toFixed(1)} × ${(ds.dy || 1.0).toFixed(1)} × ${(ds.dz || 1.0).toFixed(1)} mm`;
+    if (repModality) {
+      repModality.textContent = window.AppState.hasAllModalities()
+        ? "Multi-Modal BraTS (T1, T1ce, T2, FLAIR)"
+        : (ds.fileType || "3D Brain MRI Volumetric Scan");
+    }
+
+    if (metrics) {
+      const wtVol = metrics.wt_ml !== undefined ? metrics.wt_ml : (metrics.total_tumor_cm3 || 0);
+      const etVol = metrics.et_ml !== undefined ? metrics.et_ml : (metrics.enhancing_tumor_cm3 || 0);
+      const edVol = metrics.ed_ml !== undefined ? metrics.ed_ml : (metrics.edema_cm3 || 0);
+      const ncrVol = metrics.ncr_ml !== undefined ? metrics.ncr_ml : (metrics.necrotic_core_cm3 || 0);
+
+      const etPct = metrics.percentages ? metrics.percentages.et : (metrics.breakdown ? metrics.breakdown.enhancing_tumor.percentage : 0);
+      const edPct = metrics.percentages ? metrics.percentages.ed : (metrics.breakdown ? metrics.breakdown.peritumoral_edema.percentage : 0);
+      const ncrPct = metrics.percentages ? metrics.percentages.ncr : (metrics.breakdown ? metrics.breakdown.necrotic_core.percentage : 0);
+
+      if (repWtVol) repWtVol.textContent = `${wtVol} mL`;
+      if (repEtVol) repEtVol.textContent = `${etVol} mL`;
+      if (repEtPct) repEtPct.textContent = `${etPct}%`;
+      if (repEdVol) repEdVol.textContent = `${edVol} mL`;
+      if (repEdPct) repEdPct.textContent = `${edPct}%`;
+      if (repNcrVol) repNcrVol.textContent = `${ncrVol} mL`;
+      if (repNcrPct) repNcrPct.textContent = `${ncrPct}%`;
+
+      if (metrics.centroid_ras && repCentroid) {
+        const c = metrics.centroid_ras;
+        repCentroid.textContent = `X: ${c.x > 0 ? '+' : ''}${c.x}mm | Y: ${c.y > 0 ? '+' : ''}${c.y}mm | Z: ${c.z > 0 ? '+' : ''}${c.z}mm`;
+      }
+      if (metrics.affected_hemisphere && repHemisphere) {
+        repHemisphere.textContent = metrics.affected_hemisphere;
+      }
+
+      if (repNarrativeGtv) repNarrativeGtv.textContent = `${wtVol} mL`;
+      if (repNarrativeHemi) repNarrativeHemi.textContent = metrics.affected_hemisphere || 'cerebral parenchyma';
+      if (repNarrativeEt) repNarrativeEt.textContent = `${etVol} mL (${etPct}%)`;
+      if (repNarrativeEd) repNarrativeEd.textContent = `${edVol} mL (${edPct}%)`;
+      if (repNarrativeNcr) repNarrativeNcr.textContent = `${ncrVol} mL (${ncrPct}%)`;
+    }
+
+    // Capture slice composite snapshots
+    function captureComposite(mainCanvas, overlayCanvas) {
+      if (!mainCanvas || mainCanvas.width === 0 || mainCanvas.height === 0) return null;
+      const off = document.createElement('canvas');
+      off.width = mainCanvas.width;
+      off.height = mainCanvas.height;
+      const ctx = off.getContext('2d');
+      ctx.drawImage(mainCanvas, 0, 0);
+      if (overlayCanvas && overlayCanvas.width > 0 && overlayCanvas.height > 0) {
+        ctx.drawImage(overlayCanvas, 0, 0);
+      }
+      return off.toDataURL('image/png');
+    }
+
+    try {
+      const snapAxial = captureComposite(canvasAxial, overlayAxial);
+      const snapSag = captureComposite(canvasSagittal, overlaySagittal);
+      const snapCor = captureComposite(canvasCoronal, overlayCoronal);
+
+      const imgAxial = document.getElementById('snap-img-axial');
+      const imgSag = document.getElementById('snap-img-sagittal');
+      const imgCor = document.getElementById('snap-img-coronal');
+      const img3D = document.getElementById('snap-img-3d');
+
+      if (snapAxial && imgAxial) imgAxial.src = snapAxial;
+      if (snapSag && imgSag) imgSag.src = snapSag;
+      if (snapCor && imgCor) imgCor.src = snapCor;
+
+      if (canvas3D && img3D && canvas3D.width > 0) {
+        const snap3D = canvas3D.toDataURL('image/png');
+        if (snap3D && snap3D.length > 50) img3D.src = snap3D;
+      }
+    } catch (e) {
+      console.warn('Snapshot capture note:', e);
+    }
+  }
+
+  // Hook up Print and PDF Export Buttons
+  const btnPrintReport = document.getElementById('btn-print-report');
+  const btnExportPdf = document.getElementById('btn-export-pdf');
+
+  if (btnPrintReport) {
+    btnPrintReport.addEventListener('click', () => {
+      updateDiagnosticReport();
+      setTimeout(() => window.print(), 100);
+    });
+  }
+
+  if (btnExportPdf) {
+    btnExportPdf.addEventListener('click', () => {
+      updateDiagnosticReport();
+      setTimeout(() => window.print(), 100);
+    });
+  }
+
   // 13. Real Network-Driven AI Inference with AbortController, Real Timer & Cancel Support
   let isAiSegmenting = false;
   let currentAbortController = null;
@@ -1143,6 +1282,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         renderAllViews();
+        if (typeof updateDiagnosticReport === 'function') {
+          updateDiagnosticReport();
+        }
         stopInferenceUI(true);
 
       } catch (err) {

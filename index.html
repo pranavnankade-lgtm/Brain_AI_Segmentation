@@ -860,41 +860,150 @@
         <!-- SECTION 4: REPORTS -->
         <section class="app-section" id="section-reports">
           <div class="tab-page-container">
-            <div class="report-paper-card">
+            <div class="report-paper-card" id="clinical-report-container">
               <div class="report-header">
                 <div>
-                  <h2 class="report-hospital">BrainVision 3D Radiological Diagnostics</h2>
-                  <div class="report-meta">Automated PACS Structured Report (DICOM SR / PDF Export)</div>
+                  <div class="report-branding">
+                    <span class="report-badge-pill">RADIOLOGICAL STRUCTURED REPORT</span>
+                    <h2 class="report-hospital">BrainVision 3D Radiological Diagnostics</h2>
+                    <div class="report-meta">Automated PACS Structured Neuro-Oncology Report (DICOM SR / 3D U-Net)</div>
+                  </div>
                 </div>
-                <div class="report-actions">
-                  <button class="btn-sample-load" onclick="window.print()">Print Report</button>
-                  <button class="btn-browse-cyber">Export Structured PDF</button>
+                <div class="report-actions no-print">
+                  <button class="btn-sample-load" id="btn-print-report" title="Print physical report">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                    <span>Print Report</span>
+                  </button>
+                  <button class="btn-browse-cyber" id="btn-export-pdf" title="Export as PDF Document">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>Export Structured PDF</span>
+                  </button>
                 </div>
               </div>
 
               <hr class="report-hr">
 
+              <!-- PATIENT & EXAM DEMOGRAPHICS -->
               <div class="report-patient-grid">
-                <div><strong>Patient ID:</strong> PT-89412-NEURO</div>
-                <div><strong>Age / Sex:</strong> 54 Y / Female</div>
-                <div><strong>Accession #:</strong> ACC-992014</div>
-                <div><strong>Study Date:</strong> 2026-08-19</div>
-                <div><strong>Modality:</strong> MRI 3D T1 + Contrast</div>
-                <div><strong>Referring Dept:</strong> Neurology / Oncology</div>
+                <div><strong>Patient / Case:</strong> <span id="rep-patient-id">BraTS20_Patient</span></div>
+                <div><strong>Study Date:</strong> <span id="rep-study-date">2026-10-28</span></div>
+                <div><strong>Modality Series:</strong> <span id="rep-modality">Multi-Modal MRI (T1, T1ce, T2, FLAIR)</span></div>
+                <div><strong>Matrix Dimensions:</strong> <span id="rep-dimensions">240 × 240 × 155</span></div>
+                <div><strong>Voxel Resolution:</strong> <span id="rep-spacing">1.0 × 1.0 × 1.0 mm</span></div>
+                <div><strong>AI Model Engine:</strong> <span id="rep-model">3D Residual U-Net (RTX 3050 GPU)</span></div>
               </div>
 
+              <!-- MULTI-PLANAR ORTHOGONAL SNAPSHOTS GALLERY -->
+              <div class="report-section-title">
+                <h4>MULTI-PLANAR AI CONTOUR DELINEATION & 3D RECONSTRUCTION</h4>
+              </div>
+              <div class="report-snapshots-grid">
+                <div class="report-snapshot-card">
+                  <div class="snapshot-label">AXIAL VIEW (Z)</div>
+                  <div class="snapshot-canvas-box" id="snap-box-axial">
+                    <img id="snap-img-axial" alt="Axial View" class="report-snap-img" />
+                  </div>
+                </div>
+                <div class="report-snapshot-card">
+                  <div class="snapshot-label">SAGITTAL VIEW (X)</div>
+                  <div class="snapshot-canvas-box" id="snap-box-sagittal">
+                    <img id="snap-img-sagittal" alt="Sagittal View" class="report-snap-img" />
+                  </div>
+                </div>
+                <div class="report-snapshot-card">
+                  <div class="snapshot-label">CORONAL VIEW (Y)</div>
+                  <div class="snapshot-canvas-box" id="snap-box-coronal">
+                    <img id="snap-img-coronal" alt="Coronal View" class="report-snap-img" />
+                  </div>
+                </div>
+                <div class="report-snapshot-card">
+                  <div class="snapshot-label">3D HOLOGRAM RECONSTRUCTION</div>
+                  <div class="snapshot-canvas-box" id="snap-box-3d">
+                    <img id="snap-img-3d" alt="3D Mesh" class="report-snap-img" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- QUANTITATIVE VOLUMETRIC BIOMARKERS TABLE -->
+              <div class="report-section-title">
+                <h4>QUANTITATIVE VOLUMETRIC BIOMARKERS (BraTS 2020 Standard)</h4>
+              </div>
+              <table class="report-volumetrics-table">
+                <thead>
+                  <tr>
+                    <th>Sub-Compartment Region</th>
+                    <th>Color Code</th>
+                    <th>BraTS Label</th>
+                    <th>Volume (mL / cm³)</th>
+                    <th>% of Gross Tumor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Gross Tumor Volume (GTV / Whole Tumor)</strong></td>
+                    <td><span class="color-dot wt"></span> All Lesion</td>
+                    <td>Labels 1, 2, 4</td>
+                    <td><strong id="rep-wt-vol">0.00 mL</strong></td>
+                    <td>100.0%</td>
+                  </tr>
+                  <tr>
+                    <td>Enhancing Active Tumor (ET)</td>
+                    <td><span class="color-dot et"></span> Yellow</td>
+                    <td>Label 4</td>
+                    <td id="rep-et-vol">0.00 mL</td>
+                    <td id="rep-et-pct">0.0%</td>
+                  </tr>
+                  <tr>
+                    <td>Peritumoral Edema (Vasogenic Infiltration)</td>
+                    <td><span class="color-dot ed"></span> Green</td>
+                    <td>Label 2</td>
+                    <td id="rep-ed-vol">0.00 mL</td>
+                    <td id="rep-ed-pct">0.0%</td>
+                  </tr>
+                  <tr>
+                    <td>Necrotic / Non-Enhancing Core (NCR)</td>
+                    <td><span class="color-dot ncr"></span> Red</td>
+                    <td>Label 1</td>
+                    <td id="rep-ncr-vol">0.00 mL</td>
+                    <td id="rep-ncr-pct">0.0%</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <!-- PHYSICAL LESION LOCALIZATION & TELEMETRY -->
+              <div class="report-localization-box">
+                <div><strong>Centroid Coordinate (RAS mm):</strong> <span id="rep-centroid">X: +0.0mm | Y: +0.0mm | Z: +0.0mm</span></div>
+                <div><strong>Primary Anatomical Territory:</strong> <span id="rep-hemisphere">Awaiting volumetric segmentation</span></div>
+              </div>
+
+              <!-- CLINICAL FINDINGS & IMPRESSION -->
               <div class="report-body-content">
-                <h4>CLINICAL FINDINGS & IMPRESSION:</h4>
-                <p>
-                  <strong>Technique:</strong> High-resolution 3D volumetric T1-weighted axial, sagittal, and coronal multi-planar reconstructions performed on a 3.0T MRI system. Deep learning neural segmentation model (3D U-Net v2.4) utilized for quantitative volumetric delineation.
+                <h4>AUTOMATED RADIOLOGICAL IMPRESSION & FINDINGS:</h4>
+                <p id="rep-narrative-technique">
+                  <strong>Technique:</strong> Volumetric multi-planar 3D MRI processed through BrainVision 3D inference engine. Automated deep neural volumetric contouring performed utilizing a 3D Residual U-Net architecture running on NVIDIA GPU hardware.
+                </p>
+                <p id="rep-narrative-observations">
+                  <strong>Observations:</strong> Volumetric segmentation identifies a gross tumor volume of <span id="rep-narrative-gtv">0.00 mL</span>. The lesion is located predominantly in the <span id="rep-narrative-hemi">cerebral hemisphere</span>. Quantitative sub-compartment analysis indicates <span id="rep-narrative-et">0.00 mL</span> of active enhancing tumor tissue with <span id="rep-narrative-ed">0.00 mL</span> of surrounding perilesional vasogenic edema and <span id="rep-narrative-ncr">0.00 mL</span> central necrosis.
                 </p>
                 <p>
-                  <strong>Observations:</strong> A well-demarcated heterogeneous mass lesion is demonstrated within the right fronto-parietal subcortical white matter. The total segmented volume is 14.82 cm³. Mild perilesional hyperintensity consistent with vasogenic edema is present. Minimal mass effect on the ipsilateral lateral ventricle without significant midline shift (&lt; 2mm).
-                </p>
-                <p>
-                  <strong>Impression:</strong> Findings are compatible with high-grade glial neoplasm in the right fronto-parietal cortex. Follow-up advanced spectroscopic imaging and surgical navigation alignment recommended.
+                  <strong>Impression:</strong> Quantitative volumetric neuro-oncology profile generated for surgical trajectory planning, radiotherapy target definition (GTV), and longitudinal volumetric monitoring.
                 </p>
               </div>
+
+              <!-- SIGN-OFF AND COMPLIANCE NOTICE -->
+              <div class="report-footer-signatures">
+                <div class="sig-col">
+                  <div class="sig-line"></div>
+                  <div class="sig-name">Reviewing Neuroradiologist, MD</div>
+                  <div class="sig-date">Date: <span id="rep-sig-date">2026-10-28</span></div>
+                </div>
+                <div class="sig-col-right">
+                  <div class="report-disclaimer">
+                    For research and educational use only. Not for clinical diagnosis.
+                  </div>
+                </div>
+              </div>
+
             </div>
           </div>
         </section>
