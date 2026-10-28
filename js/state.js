@@ -1,6 +1,7 @@
 /**
  * BrainVision 3D - Central Application State Manager
- * Holds UI states, MRI dataset metadata, and 3D voxel volume buffer.
+ * Holds UI states, MRI dataset metadata, 3D voxel volume buffer,
+ * and 3D AI segmentation masks with multiclass label structures.
  */
 
 window.AppState = (function() {
@@ -34,6 +35,15 @@ window.AppState = (function() {
     },
     // Raw 3D volume voxel array: Float32Array of size (nx * ny * nz)
     volume: null,
+
+    // Real 3D AI Segmentation Mask: Uint8Array of size (nx * ny * nz)
+    // 0: background, 1: NCR (Necrotic Core), 2: ED (Edema), 3: ET (Enhancing Tumor)
+    segmentationMask: null,
+    segmentationLabels: {
+      1: 'Necrotic Core (NCR)',
+      2: 'Peritumoral Edema (ED)',
+      3: 'Enhancing Tumor (ET)'
+    },
     
     // Viewport control states
     viewport: {
@@ -50,6 +60,10 @@ window.AppState = (function() {
       mriOpacity: 1.0,
       brainVisible: true,
       tumorVisible: false,
+      brain3DVisible: true,
+      tumor3DVisible: true,
+      brainOpacity: 0.35,
+      tumorOpacity: 0.95,
       maximizedPanel: null
     }
   };
@@ -92,6 +106,21 @@ window.AppState = (function() {
 
   function setVolumeData(voxels) {
     state.volume = voxels;
+    state.segmentationMask = null; // Clear previous segmentation on new dataset
+    notify();
+  }
+
+  function setSegmentationMask(mask, labels = null) {
+    state.segmentationMask = mask;
+    if (labels) state.segmentationLabels = labels;
+    state.viewport.tumorVisible = true;
+    state.viewport.tumor3DVisible = true;
+    notify();
+  }
+
+  function clearSegmentation() {
+    state.segmentationMask = null;
+    state.viewport.tumorVisible = false;
     notify();
   }
 
@@ -117,6 +146,8 @@ window.AppState = (function() {
     setState,
     setDatasetMetadata,
     setVolumeData,
+    setSegmentationMask,
+    clearSegmentation,
     resetViewport
   };
 })();

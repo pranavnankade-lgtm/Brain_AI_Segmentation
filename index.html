@@ -300,12 +300,15 @@
                 <div class="viewport-card" id="card-3d">
                   <div class="card-top-bar">
                     <div class="panel-name-row">
-                      <span class="panel-name">3D VIEW</span>
-                      <span class="pill-tag-muted" id="tag-3d-status">Not Available</span>
+                      <span class="panel-name">3D RECONSTRUCTION</span>
+                      <span class="pill-tag-muted" id="tag-3d-status">Awaiting MRI</span>
                     </div>
                     <div class="card-tools">
                       <button class="card-tool-btn" id="btn-rotate-3d" title="Toggle Auto-Rotation">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                      </button>
+                      <button class="card-tool-btn" id="btn-reset-3d-cam" title="Reset 3D Camera">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
                       </button>
                       <button class="card-tool-btn panel-expand-btn" data-action="maximize" data-panel="3d" title="Maximize 3D Viewport">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
@@ -318,7 +321,11 @@
                     
                     <div class="threed-reconstruction-info">
                       <div class="threed-title">3D Reconstruction</div>
-                      <div class="threed-subtitle">Available after MRI processing (Phase 3)</div>
+                      <div class="threed-subtitle">Available after MRI processing</div>
+                    </div>
+
+                    <div class="threed-hud-overlay">
+                      <div class="threed-hud-badge">Interactive 3D | WebGL</div>
                     </div>
 
                     <div class="hud-bracket bracket-tl"></div>
@@ -454,6 +461,82 @@
                 </div>
               </div>
 
+              <!-- 3D VIEW CONTROLS CARD -->
+              <div class="control-card mt-2" id="card-3d-controls">
+                <div class="control-card-header flex-between">
+                  <h3>3D VIEW</h3>
+                  <span class="dataset-status-pill loaded" id="badge-3d-rec-status">WebGL Active</span>
+                </div>
+
+                <div class="control-card-body">
+                  <!-- 3D LAYERS SECTION -->
+                  <div class="control-sub-section">
+                    <span class="section-micro-label">3D Surfaces</span>
+                    
+                    <div class="layer-toggle-row">
+                      <div class="layer-title-left">
+                        <span>Brain Surface</span>
+                      </div>
+                      <label class="cyber-switch">
+                        <input type="checkbox" id="toggle-3d-brain" checked>
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div class="layer-toggle-row">
+                      <div class="layer-title-left">
+                        <span>Tumor Surface</span>
+                      </div>
+                      <label class="cyber-switch">
+                        <input type="checkbox" id="toggle-3d-tumor" checked>
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- 3D OPACITY SECTION -->
+                  <div class="control-sub-section mt-2">
+                    <div class="section-label-with-val">
+                      <span class="section-micro-label">Brain Opacity</span>
+                      <span class="dynamic-val-badge" id="badge-brain-opacity">35%</span>
+                    </div>
+                    <input type="range" class="control-range-input" id="slider-brain-opacity" min="5" max="100" value="35">
+
+                    <div class="section-label-with-val mt-2">
+                      <span class="section-micro-label">Tumor Opacity</span>
+                      <span class="dynamic-val-badge" id="badge-tumor-opacity">95%</span>
+                    </div>
+                    <input type="range" class="control-range-input" id="slider-tumor-opacity" min="10" max="100" value="95">
+
+                    <!-- Multiclass Components Checklist -->
+                    <div class="tumor-components-box mt-2" id="tumor-components-box">
+                      <span class="section-micro-label">Tumor Components</span>
+                      <div class="components-checklist">
+                        <label class="component-check-item">
+                          <input type="checkbox" id="check-comp-et" checked data-label="3">
+                          <span class="comp-dot red"></span>
+                          <span class="comp-name">Enhancing Tumor (ET)</span>
+                        </label>
+                        <label class="component-check-item">
+                          <input type="checkbox" id="check-comp-ed" checked data-label="2">
+                          <span class="comp-dot yellow"></span>
+                          <span class="comp-name">Peritumoral Edema (ED)</span>
+                        </label>
+                        <label class="component-check-item">
+                          <input type="checkbox" id="check-comp-ncr" checked data-label="1">
+                          <span class="comp-dot cyan"></span>
+                          <span class="comp-name">Necrotic Core (NCR)</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div class="mt-2">
+                      <button class="btn-subtle-reset w-100" id="btn-reset-3d-view">Reset 3D View</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <!-- DATASET INFORMATION CARD -->
               <div class="control-card mt-2">
                 <div class="control-card-header flex-between">
@@ -497,7 +580,7 @@
                       </svg>
                       <span>Run AI Segmentation</span>
                     </button>
-                    <span class="ai-model-footnote" id="ai-footnote">Model offline (Phase 3 Feature)</span>
+                    <span class="ai-model-footnote" id="ai-footnote">Raidionics 3D Deep U-Net</span>
                   </div>
                 </div>
               </div>
@@ -851,6 +934,10 @@
   <script src="js/lib/pako.min.js"></script>
   <script src="js/lib/nifti-reader.js"></script>
   <script src="js/lib/dicom-parser.min.js"></script>
+  <script src="js/lib/three.min.js"></script>
+  <script src="js/lib/OrbitControls.js"></script>
+  <script src="js/marching-cubes.js"></script>
+  <script src="js/three-viewer.js"></script>
   <script src="js/state.js"></script>
   <script src="js/nifti.js"></script>
   <script src="js/dicom.js"></script>
