@@ -310,7 +310,7 @@ def main():
                 'val_mean_dice': best_dice,
                 'base_filters': args.base_filters
             }, best_path)
-            print(f"  ★ New best model saved! (Mean Dice: {best_dice:.3f})")
+            print(f"  * New best model saved! (Mean Dice: {best_dice:.3f})")
 
     # Save training log JSON
     history_path = os.path.join(args.save_dir, "train_history.json")
