@@ -54,8 +54,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnLoadSample = document.getElementById('btn-load-sample');
   const btnLoadBratsSample = document.getElementById('btn-load-brats-sample');
 
-  // BraTS Modality Selector Buttons
+  // BraTS Modality Selector Elements
+  const selectModality = document.getElementById('select-modality');
+  const badgeActiveModality = document.getElementById('badge-active-modality');
   const modButtons = document.querySelectorAll('.modality-pill-btn');
+
+  // Overlay Controls Elements
+  const sliderOverlayOpacity = document.getElementById('slider-overlay-opacity');
+  const badgeOverlayOpacity = document.getElementById('badge-overlay-opacity');
+  const checkOverlay1 = document.getElementById('check-overlay-label-1');
+  const checkOverlay2 = document.getElementById('check-overlay-label-2');
+  const checkOverlay4 = document.getElementById('check-overlay-label-4');
 
   // Display Controls Elements (2D)
   const toggleBrain = document.getElementById('toggle-brain');
@@ -421,14 +430,53 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Modality Switching (BraTS 2020: FLAIR, T1ce, T1, T2)
+  function switchModality(mod) {
+    const key = mod.toLowerCase();
+    if (window.AppState.setModality(key)) {
+      if (selectModality) selectModality.value = key;
+      if (badgeActiveModality) badgeActiveModality.textContent = key.toUpperCase();
+      modButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-modality') === key));
+      renderAllViews();
+    }
+  }
+
+  if (selectModality) {
+    selectModality.addEventListener('change', (e) => {
+      switchModality(e.target.value);
+    });
+  }
+
   modButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       const mod = btn.getAttribute('data-modality');
-      modButtons.forEach(b => b.classList.toggle('active', b === btn));
-      if (window.AppState.setModality(mod)) {
-        renderAllViews();
-      }
+      switchModality(mod);
     });
+  });
+
+  // Segmentation Overlay Opacity Slider
+  if (sliderOverlayOpacity) {
+    sliderOverlayOpacity.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10);
+      if (badgeOverlayOpacity) badgeOverlayOpacity.textContent = `${val}%`;
+      if (window.OverlayManager) window.OverlayManager.setOpacity(val / 100);
+      renderAiOverlays();
+    });
+  }
+
+  // Segmentation Label Checkboxes (1: NCR Red, 2: ED Green, 4: ET Yellow)
+  [
+    { el: checkOverlay1, label: 1 },
+    { el: checkOverlay2, label: 2 },
+    { el: checkOverlay4, label: 4 }
+  ].forEach(({ el, label }) => {
+    if (el) {
+      el.addEventListener('change', (e) => {
+        const visible = e.target.checked;
+        if (window.OverlayManager) window.OverlayManager.setLabelVisibility(label, visible);
+        if (window.ThreeViewer) window.ThreeViewer.setComponentVisibility(label, visible);
+        renderAiOverlays();
+      });
+    }
   });
 
   // BraTS Sample Ingestion Button
@@ -439,12 +487,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Component checkboxes (BraTS Labels: 4=ET, 2=ED, 1=NCR)
+  // Component checkboxes (BraTS Labels: 4=ET, 2=ED, 1=NCR) in 3D card
   if (checkCompET) {
     checkCompET.addEventListener('change', (e) => {
       const visible = e.target.checked;
       if (window.ThreeViewer) window.ThreeViewer.setComponentVisibility(4, visible);
-      if (window.MriViewer) window.MriViewer.setComponentVisibility(4, visible);
+      if (window.OverlayManager) window.OverlayManager.setLabelVisibility(4, visible);
+      if (checkOverlay4) checkOverlay4.checked = visible;
       renderAiOverlays();
     });
   }
@@ -452,7 +501,8 @@ document.addEventListener('DOMContentLoaded', () => {
     checkCompED.addEventListener('change', (e) => {
       const visible = e.target.checked;
       if (window.ThreeViewer) window.ThreeViewer.setComponentVisibility(2, visible);
-      if (window.MriViewer) window.MriViewer.setComponentVisibility(2, visible);
+      if (window.OverlayManager) window.OverlayManager.setLabelVisibility(2, visible);
+      if (checkOverlay2) checkOverlay2.checked = visible;
       renderAiOverlays();
     });
   }
@@ -460,7 +510,8 @@ document.addEventListener('DOMContentLoaded', () => {
     checkCompNCR.addEventListener('change', (e) => {
       const visible = e.target.checked;
       if (window.ThreeViewer) window.ThreeViewer.setComponentVisibility(1, visible);
-      if (window.MriViewer) window.MriViewer.setComponentVisibility(1, visible);
+      if (window.OverlayManager) window.OverlayManager.setLabelVisibility(1, visible);
+      if (checkOverlay1) checkOverlay1.checked = visible;
       renderAiOverlays();
     });
   }
@@ -769,6 +820,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function updateAnalysisSuite(metrics) {
     if (!metrics) return;
+    if (window.OverlayManager) {
+      window.OverlayManager.updateVolumePanel(metrics);
+    }
     const gtvNum = document.getElementById('stat-gtv-num');
     const gtvSub = document.getElementById('stat-gtv-sub');
     const etVal = document.getElementById('stat-et-val');
@@ -780,22 +834,27 @@ document.addEventListener('DOMContentLoaded', () => {
     const centroidVal = document.getElementById('stat-centroid-val');
     const hemiVal = document.getElementById('stat-hemisphere-val');
 
-    if (gtvNum) gtvNum.innerHTML = `${metrics.total_tumor_cm3} <span class="unit">cm³</span>`;
+    const totalVol = metrics.wt_ml !== undefined ? metrics.wt_ml : metrics.total_tumor_cm3;
+    const etVol = metrics.et_ml !== undefined ? metrics.et_ml : (metrics.breakdown ? metrics.breakdown.enhancing_tumor.volume_cm3 : 0);
+    const edVol = metrics.ed_ml !== undefined ? metrics.ed_ml : (metrics.breakdown ? metrics.breakdown.peritumoral_edema.volume_cm3 : 0);
+    const ncrVol = metrics.ncr_ml !== undefined ? metrics.ncr_ml : (metrics.breakdown ? metrics.breakdown.necrotic_core.volume_cm3 : 0);
+
+    const etPct = metrics.percentages ? metrics.percentages.et : (metrics.breakdown ? metrics.breakdown.enhancing_tumor.percentage : 0);
+    const edPct = metrics.percentages ? metrics.percentages.ed : (metrics.breakdown ? metrics.breakdown.peritumoral_edema.percentage : 0);
+    const ncrPct = metrics.percentages ? metrics.percentages.ncr : (metrics.breakdown ? metrics.breakdown.necrotic_core.percentage : 0);
+
+    if (gtvNum) gtvNum.innerHTML = `${totalVol} <span class="unit">mL</span>`;
     if (gtvSub) gtvSub.textContent = `Total Gross Tumor Volume (GTV) identified in ${metrics.affected_hemisphere || 'right frontal-parietal region'}.`;
 
-    const bk = metrics.breakdown || {};
-    if (bk.enhancing_tumor) {
-      if (etVal) etVal.textContent = `${bk.enhancing_tumor.volume_cm3} cm³ (${bk.enhancing_tumor.percentage}%)`;
-      if (etBar) etBar.style.width = `${bk.enhancing_tumor.percentage}%`;
-    }
-    if (bk.peritumoral_edema) {
-      if (edVal) edVal.textContent = `${bk.peritumoral_edema.volume_cm3} cm³ (${bk.peritumoral_edema.percentage}%)`;
-      if (edBar) edBar.style.width = `${bk.peritumoral_edema.percentage}%`;
-    }
-    if (bk.necrotic_core) {
-      if (ncrVal) ncrVal.textContent = `${bk.necrotic_core.volume_cm3} cm³ (${bk.necrotic_core.percentage}%)`;
-      if (ncrBar) ncrBar.style.width = `${bk.necrotic_core.percentage}%`;
-    }
+    if (etVal) etVal.textContent = `${etVol} mL (${etPct}%)`;
+    if (etBar) etBar.style.width = `${etPct}%`;
+
+    if (edVal) edVal.textContent = `${edVol} mL (${edPct}%)`;
+    if (edBar) edBar.style.width = `${edPct}%`;
+
+    if (ncrVal) ncrVal.textContent = `${ncrVol} mL (${ncrPct}%)`;
+    if (ncrBar) ncrBar.style.width = `${ncrPct}%`;
+
     if (metrics.centroid_ras && centroidVal) {
       const c = metrics.centroid_ras;
       centroidVal.textContent = `X: ${c.x > 0 ? '+' : ''}${c.x}mm | Y: ${c.y > 0 ? '+' : ''}${c.y}mm | Z: ${c.z > 0 ? '+' : ''}${c.z}mm`;
@@ -989,6 +1048,22 @@ document.addEventListener('DOMContentLoaded', () => {
         sliderCoronal.value = viewport.slice.coronal;
         maxCoronal.textContent = viewport.maxSlice.coronal;
         curCoronal.textContent = viewport.slice.coronal;
+      }
+
+      // Sync Modality Selector Dropdown & Pills
+      if (selectModality && state.currentModality) {
+        selectModality.value = state.currentModality;
+      }
+      if (badgeActiveModality && state.currentModality) {
+        badgeActiveModality.textContent = state.currentModality.toUpperCase();
+      }
+      modButtons.forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-modality') === state.currentModality);
+      });
+
+      // Update Volumetrics Panel in mL if mask is active
+      if (state.segmentationMetrics && window.OverlayManager) {
+        window.OverlayManager.updateVolumePanel(state.segmentationMetrics);
       }
 
       renderAllViews();

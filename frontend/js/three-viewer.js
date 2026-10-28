@@ -50,13 +50,13 @@ window.ThreeViewer = (function() {
   let isReconstructing = false;
   let currentRenderMode = 'clinical'; // 'clinical', 'depth', 'glass'
 
-  // Clinical Colors
+  // Clinical Colors (BraTS: Label 1=Red, Label 2=Green, Label 4=Yellow)
   const COLORS = {
     brain: 0xd8e8f8,         // Professional warm white / translucent neuro-parenchyma
-    tumorUnified: 0xef4444,  // Clinical focal red/coral
-    et: 0xef4444,            // Enhancing Tumor: Red
-    ed: 0xf59e0b,            // Peritumoral Edema: Amber / Yellow
-    ncr: 0x06b6d4,           // Necrotic Core: Cyan
+    tumorUnified: 0xef4444,  // Clinical focal red
+    ncr: 0xef4444,           // Label 1: Necrotic Core (NCR) -> Red
+    ed: 0x22c55e,            // Label 2: Peritumoral Edema (ED) -> Green
+    et: 0xeab308,            // Label 4: Enhancing Tumor (ET) -> Yellow
     background: 0x0b0f19     // Deep dark medical viewport backdrop
   };
 

@@ -382,7 +382,16 @@
                 <div class="control-card-body">
                   <!-- BRATS 2020 MODALITY SELECTOR -->
                   <div class="control-sub-section mb-2" id="modality-selector-section">
-                    <span class="section-micro-label">BraTS MRI Modality</span>
+                    <div class="section-label-with-val">
+                      <span class="section-micro-label">BraTS MRI Modality</span>
+                      <span class="dynamic-val-badge" id="badge-active-modality">FLAIR</span>
+                    </div>
+                    <select class="cyber-select w-100 mb-1" id="select-modality" title="Switch active MRI modality (Synchronized across all views)">
+                      <option value="flair" selected>FLAIR &mdash; Fluid Attenuated (Edema)</option>
+                      <option value="t1ce">T1ce &mdash; Gadolinium (Enhancing Core)</option>
+                      <option value="t1">T1 &mdash; Structural Baseline</option>
+                      <option value="t2">T2 &mdash; Fast Spin Echo (Fluid)</option>
+                    </select>
                     <div class="modality-pills-row">
                       <button class="modality-pill-btn active" data-modality="flair" id="btn-mod-flair" title="FLAIR: Fluid Attenuated Inversion Recovery (highlights peritumoral edema)">FLAIR</button>
                       <button class="modality-pill-btn" data-modality="t1ce" id="btn-mod-t1ce" title="T1ce: T1 with Gadolinium Contrast (highlights enhancing tumor core)">T1ce</button>
@@ -469,6 +478,79 @@
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
                       <span>Reset</span>
                     </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TUMOR SEGMENTATION OVERLAY CONTROLS -->
+              <div class="control-card mt-2" id="card-segmentation-overlay">
+                <div class="control-card-header flex-between">
+                  <h3>SEGMENTATION OVERLAY</h3>
+                  <span class="dataset-status-pill" id="badge-seg-status">No Mask Loaded</span>
+                </div>
+
+                <div class="control-card-body">
+                  <!-- Opacity Slider -->
+                  <div class="section-label-with-val">
+                    <span class="section-micro-label">Overlay Opacity</span>
+                    <span class="dynamic-val-badge" id="badge-overlay-opacity">70%</span>
+                  </div>
+                  <input type="range" class="control-range-input" id="slider-overlay-opacity" min="0" max="100" value="70">
+
+                  <!-- Multiclass Components Checklist with exact colors -->
+                  <div class="tumor-components-box mt-2">
+                    <span class="section-micro-label">BraTS Tumor Labels</span>
+                    <div class="components-checklist">
+                      <label class="component-check-item">
+                        <input type="checkbox" id="check-overlay-label-1" checked data-label="1">
+                        <span class="comp-dot red"></span>
+                        <span class="comp-name">Label 1: Necrotic Core (NCR) &mdash; <strong style="color:#ef4444;">Red</strong></span>
+                      </label>
+                      <label class="component-check-item">
+                        <input type="checkbox" id="check-overlay-label-2" checked data-label="2">
+                        <span class="comp-dot green"></span>
+                        <span class="comp-name">Label 2: Edema (ED) &mdash; <strong style="color:#22c55e;">Green</strong></span>
+                      </label>
+                      <label class="component-check-item">
+                        <input type="checkbox" id="check-overlay-label-4" checked data-label="4">
+                        <span class="comp-dot yellow"></span>
+                        <span class="comp-name">Label 4: Enhancing Tumor (ET) &mdash; <strong style="color:#eab308;">Yellow</strong></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TUMOR VOLUME PANEL (VOLUMETRICS IN mL) -->
+              <div class="control-card mt-2" id="card-tumor-volumes">
+                <div class="control-card-header flex-between">
+                  <h3>TUMOR VOLUMETRICS</h3>
+                  <span class="dataset-status-pill loaded" id="badge-vol-unit">Unit: mL</span>
+                </div>
+
+                <div class="control-card-body">
+                  <div class="volume-stat-hero p-2 mb-2">
+                    <div class="big-volume-num" id="vol-panel-wt">0.00 <span class="unit">mL</span></div>
+                    <div class="volume-subtext" id="vol-panel-wt-voxels">Whole Tumor (0 voxels)</div>
+                  </div>
+
+                  <div class="info-kv-table">
+                    <div class="info-kv-row">
+                      <span class="kv-key"><span class="comp-dot red mr-1"></span> Label 1 (NCR - Red)</span>
+                      <span class="kv-val"><strong id="vol-panel-ncr">0.00 mL</strong> <span class="text-muted" id="vol-panel-ncr-pct">(0%)</span></span>
+                    </div>
+                    <div class="info-kv-row">
+                      <span class="kv-key"><span class="comp-dot green mr-1"></span> Label 2 (ED - Green)</span>
+                      <span class="kv-val"><strong id="vol-panel-ed">0.00 mL</strong> <span class="text-muted" id="vol-panel-ed-pct">(0%)</span></span>
+                    </div>
+                    <div class="info-kv-row">
+                      <span class="kv-key"><span class="comp-dot yellow mr-1"></span> Label 4 (ET - Yellow)</span>
+                      <span class="kv-val"><strong id="vol-panel-et">0.00 mL</strong> <span class="text-muted" id="vol-panel-et-pct">(0%)</span></span>
+                    </div>
+                    <div class="info-kv-row">
+                      <span class="kv-key">Voxel Size (Header)</span>
+                      <span class="kv-val" id="vol-panel-voxel-size">1.00 &times; 1.00 &times; 1.00 mm</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -954,6 +1036,7 @@
   <script src="js/nifti.js"></script>
   <script src="js/dicom.js"></script>
   <script src="js/viewer.js"></script>
+  <script src="js/overlay.js"></script>
   <script src="js/upload.js"></script>
   <script src="js/app.js"></script>
 </body>

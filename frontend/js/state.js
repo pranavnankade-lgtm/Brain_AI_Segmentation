@@ -1,7 +1,7 @@
 /**
  * BrainVision 3D - Central Application State Manager
  * Holds UI states, MRI dataset metadata, 3D voxel volume buffer,
- * and 3D AI segmentation masks with multiclass label structures.
+ * multi-modality maps (T1, T1ce, T2, FLAIR), and segmentation masks.
  */
 
 window.AppState = (function() {
@@ -31,7 +31,10 @@ window.AppState = (function() {
       dz: 1.0,
       datatype: 'Unknown',
       minVoxel: 0,
-      maxVoxel: 255
+      maxVoxel: 255,
+      affine: null,
+      axcodes: ['R', 'A', 'S'],
+      orientation: null
     },
     // Raw 3D volume voxel array: Float32Array of size (nx * ny * nz)
     volume: null,
@@ -43,10 +46,10 @@ window.AppState = (function() {
       t2: null,
       flair: null
     },
-    currentModality: 't1',
+    currentModality: 'flair',
 
     // Real 3D AI Segmentation Mask: Uint8Array of size (nx * ny * nz)
-    // BraTS 2020 Labels: 0: background, 1: NCR (Necrotic Core), 2: ED (Edema), 4: ET (Enhancing Tumor)
+    // BraTS 2020 Labels: 0: background, 1: NCR (Red), 2: ED (Green), 4: ET (Yellow)
     segmentationMask: null,
     segmentationMetrics: null,
     segmentationLabels: {
@@ -116,11 +119,23 @@ window.AppState = (function() {
 
   function setVolumeData(voxels) {
     state.volume = voxels;
-    state.segmentationMask = null; // Clear previous segmentation on new dataset
     notify();
   }
 
-  function setModalities(modalitiesMap, active = 't1') {
+  function addModality(modKey, voxels, meta = null) {
+    const key = modKey.toLowerCase();
+    state.modalities[key] = voxels;
+    if (meta && (!state.dataset.nx || state.dataset.nx === 0)) {
+      setDatasetMetadata(meta);
+    }
+    if (!state.volume || state.currentModality === key) {
+      state.currentModality = key;
+      state.volume = voxels;
+    }
+    notify();
+  }
+
+  function setModalities(modalitiesMap, active = 'flair') {
     state.modalities = Object.assign({}, state.modalities, modalitiesMap);
     const chosen = state.modalities[active] ? active : Object.keys(modalitiesMap)[0];
     if (chosen && state.modalities[chosen]) {
@@ -144,14 +159,25 @@ window.AppState = (function() {
   function setSegmentationMask(mask, labels = null, metrics = null) {
     state.segmentationMask = mask;
     if (labels) state.segmentationLabels = labels;
-    if (metrics) state.segmentationMetrics = metrics;
+
+    // Compute volumetrics in mL if not supplied
+    if (!metrics && window.OverlayManager) {
+      metrics = window.OverlayManager.computeVolumetrics(mask, state.dataset);
+    }
+    state.segmentationMetrics = metrics;
     state.viewport.tumorVisible = true;
     state.viewport.tumor3DVisible = true;
+
+    if (metrics && window.OverlayManager) {
+      window.OverlayManager.updateVolumePanel(metrics);
+    }
+
     notify();
   }
 
   function clearSegmentation() {
     state.segmentationMask = null;
+    state.segmentationMetrics = null;
     state.viewport.tumorVisible = false;
     notify();
   }
@@ -178,6 +204,7 @@ window.AppState = (function() {
     setState,
     setDatasetMetadata,
     setVolumeData,
+    addModality,
     setModalities,
     setModality,
     setSegmentationMask,

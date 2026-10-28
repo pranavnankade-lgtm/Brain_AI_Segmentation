@@ -1,6 +1,11 @@
 /**
  * BrainVision 3D - Multi-Planar 2D Slice Viewer & Real-Time Mask Overlay Renderer
  * High-performance clinical voxel extraction and authentic anatomical visualization
+ *
+ * Affine Orientation Standard:
+ * - Axial: Superior slice plane, Anterior at Top, Posterior at Bottom, Patient Right on screen Left
+ * - Sagittal: Lateral slice plane, Superior at Top, Inferior at Bottom, Anterior on screen Left
+ * - Coronal: Frontal slice plane, Superior at Top, Inferior at Bottom, Patient Right on screen Left
  */
 
 window.MriViewer = (function() {
@@ -8,12 +13,6 @@ window.MriViewer = (function() {
 
   // Offscreen helper canvases for slice rasterization
   const offscreen = {
-    axial: document.createElement('canvas'),
-    sagittal: document.createElement('canvas'),
-    coronal: document.createElement('canvas')
-  };
-
-  const offscreenOverlay = {
     axial: document.createElement('canvas'),
     sagittal: document.createElement('canvas'),
     coronal: document.createElement('canvas')
@@ -28,26 +27,6 @@ window.MriViewer = (function() {
 
   // High-fidelity synthetic brain cache
   let syntheticVolume = null;
-
-  // Active tumor component visibility filters
-  const componentVisibility = {
-    1: true, // NCR
-    2: true, // ED
-    3: true, // ET (model)
-    4: true  // ET (BraTS raw)
-  };
-
-  function setComponentVisibility(labelId, visible) {
-    componentVisibility[labelId] = !!visible;
-    if (labelId === 3 || labelId === 4) {
-      componentVisibility[3] = !!visible;
-      componentVisibility[4] = !!visible;
-    }
-  }
-
-  function isComponentVisible(label) {
-    return componentVisibility[label] !== false;
-  }
 
   function initSyntheticBrain(nx = 215, ny = 256, nz = 215) {
     if (syntheticVolume) return syntheticVolume;
@@ -116,6 +95,67 @@ window.MriViewer = (function() {
     return syntheticVolume;
   }
 
+  /**
+   * Unified NIfTI Affine-aware Coordinate Translation
+   * Maps 2D slice pixel (u, v) on offscreen canvas to 1D voxel buffer index.
+   * Ensures anatomical views are never flipped or inverted:
+   * - Axial: Anterior at top (v=0), Patient Right at left (u=0)
+   * - Coronal: Superior at top (v=0), Patient Right at left (u=0)
+   * - Sagittal: Superior at top (v=0), Anterior at left (u=0)
+   */
+  function getVoxelCoords(planeType, u, v, sliceIdx, meta) {
+    const nx = meta.nx, ny = meta.ny, nz = meta.nz;
+    const axcodes = meta.axcodes || ['R', 'A', 'S'];
+
+    const xSign = (axcodes[0] === 'L') ? -1 : 1;
+    const ySign = (axcodes[1] === 'P') ? -1 : 1;
+    const zSign = (axcodes[2] === 'I') ? -1 : 1;
+
+    let x = 0, y = 0, z = 0;
+
+    if (planeType === 'axial') {
+      z = Math.min(Math.max(0, sliceIdx), nz - 1);
+      if (zSign < 0) z = nz - 1 - z;
+
+      // Vertical: Anterior at top (v=0)
+      y = (ySign > 0) ? (ny - 1 - v) : v;
+
+      // Horizontal: Patient Right at left (u=0) (Radiological)
+      x = (xSign > 0) ? (nx - 1 - u) : u;
+
+    } else if (planeType === 'coronal') {
+      y = Math.min(Math.max(0, sliceIdx), ny - 1);
+      if (ySign < 0) y = ny - 1 - y;
+
+      // Vertical: Superior at top (v=0)
+      z = (zSign > 0) ? (nz - 1 - v) : v;
+
+      // Horizontal: Patient Right at left (u=0)
+      x = (xSign > 0) ? (nx - 1 - u) : u;
+
+    } else if (planeType === 'sagittal') {
+      x = Math.min(Math.max(0, sliceIdx), nx - 1);
+      if (xSign < 0) x = nx - 1 - x;
+
+      // Vertical: Superior at top (v=0)
+      z = (zSign > 0) ? (nz - 1 - v) : v;
+
+      // Horizontal: Anterior at left (u=0)
+      y = (ySign > 0) ? (ny - 1 - u) : u;
+    }
+
+    x = Math.min(Math.max(0, Math.floor(x)), nx - 1);
+    y = Math.min(Math.max(0, Math.floor(y)), ny - 1);
+    z = Math.min(Math.max(0, Math.floor(z)), nz - 1);
+
+    return { x, y, z };
+  }
+
+  function getVoxelIndex(planeType, u, v, sliceIdx, meta) {
+    const c = getVoxelCoords(planeType, u, v, sliceIdx, meta);
+    return c.z * meta.nx * meta.ny + c.y * meta.nx + c.x;
+  }
+
   function renderSlice(canvas, planeType) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -130,7 +170,14 @@ window.MriViewer = (function() {
     // If no custom dataset loaded, use synthetic volume
     if (!voxels || meta.nz === 0) {
       const syn = initSyntheticBrain();
-      meta = { nx: syn.nx, ny: syn.ny, nz: syn.nz, maxVoxel: 255, minVoxel: 0 };
+      meta = {
+        nx: syn.nx,
+        ny: syn.ny,
+        nz: syn.nz,
+        maxVoxel: 255,
+        minVoxel: 0,
+        axcodes: ['R', 'A', 'S']
+      };
       voxels = syn.voxels;
     }
 
@@ -147,9 +194,7 @@ window.MriViewer = (function() {
     const wl = state.viewport.windowLevel || 750;
     const minVis = wl - ww / 2;
 
-    let sliceW = 0;
-    let sliceH = 0;
-
+    let sliceW = 0, sliceH = 0;
     if (planeType === 'axial') {
       sliceW = nx; sliceH = ny;
     } else if (planeType === 'sagittal') {
@@ -173,71 +218,24 @@ window.MriViewer = (function() {
 
     const sliceIdx = state.viewport.slice[planeType] !== undefined 
       ? state.viewport.slice[planeType] 
-      : Math.floor(sliceH / 2);
+      : Math.floor((planeType === 'axial' ? nz : (planeType === 'sagittal' ? nx : ny)) / 2);
 
-    const sliceVoxelCount = nx * ny;
     let ptr = 0;
 
-    if (planeType === 'axial') {
-      const z = Math.min(Math.max(0, sliceIdx), nz - 1);
-      const zOffset = z * sliceVoxelCount;
-
-      for (let y = 0; y < ny; y++) {
-        const rowOffset = zOffset + y * nx;
-        for (let x = 0; x < nx; x++) {
-          const val = voxels[rowOffset + x];
-          let gray = 0;
-          if (val > minVis) {
-            gray = Math.min(255, Math.max(0, Math.round(((val - minVis) / ww) * 255)));
-          }
-          data[ptr] = gray;
-          data[ptr + 1] = gray;
-          data[ptr + 2] = gray;
-          data[ptr + 3] = 255;
-          ptr += 4;
+    // Render using affine-aware coordinates to guarantee correct orientation
+    for (let v = 0; v < sliceH; v++) {
+      for (let u = 0; u < sliceW; u++) {
+        const voxelIdx = getVoxelIndex(planeType, u, v, sliceIdx, meta);
+        const val = voxels[voxelIdx];
+        let gray = 0;
+        if (val > minVis) {
+          gray = Math.min(255, Math.max(0, Math.round(((val - minVis) / ww) * 255)));
         }
-      }
-
-    } else if (planeType === 'sagittal') {
-      const x = Math.min(Math.max(0, sliceIdx), nx - 1);
-
-      for (let pz = 0; pz < nz; pz++) {
-        const z = nz - 1 - pz;
-        const zOffset = z * sliceVoxelCount;
-
-        for (let y = 0; y < ny; y++) {
-          const val = voxels[zOffset + y * nx + x];
-          let gray = 0;
-          if (val > minVis) {
-            gray = Math.min(255, Math.max(0, Math.round(((val - minVis) / ww) * 255)));
-          }
-          data[ptr] = gray;
-          data[ptr + 1] = gray;
-          data[ptr + 2] = gray;
-          data[ptr + 3] = 255;
-          ptr += 4;
-        }
-      }
-
-    } else if (planeType === 'coronal') {
-      const y = Math.min(Math.max(0, sliceIdx), ny - 1);
-
-      for (let pz = 0; pz < nz; pz++) {
-        const z = nz - 1 - pz;
-        const zOffset = z * sliceVoxelCount + y * nx;
-
-        for (let x = 0; x < nx; x++) {
-          const val = voxels[zOffset + x];
-          let gray = 0;
-          if (val > minVis) {
-            gray = Math.min(255, Math.max(0, Math.round(((val - minVis) / ww) * 255)));
-          }
-          data[ptr] = gray;
-          data[ptr + 1] = gray;
-          data[ptr + 2] = gray;
-          data[ptr + 3] = 255;
-          ptr += 4;
-        }
+        data[ptr] = gray;
+        data[ptr + 1] = gray;
+        data[ptr + 2] = gray;
+        data[ptr + 3] = 255;
+        ptr += 4;
       }
     }
 
@@ -268,138 +266,12 @@ window.MriViewer = (function() {
   }
 
   /**
-   * Render real AI segmentation mask slice on 2D overlay canvas
+   * Render segmentation overlay via OverlayManager
    */
   function renderRealSegmentationOverlay(overlayCanvas, planeType) {
-    if (!overlayCanvas) return;
-    const ctx = overlayCanvas.getContext('2d');
-    const w = overlayCanvas.width;
-    const h = overlayCanvas.height;
-    if (w === 0 || h === 0) return;
-
-    ctx.clearRect(0, 0, w, h);
-
-    const state = window.AppState.state;
-    if (!state.viewport.tumorVisible) return;
-
-    const mask = state.segmentationMask;
-    const meta = state.dataset;
-    if (!mask || meta.nx === 0) return;
-
-    const nx = meta.nx;
-    const ny = meta.ny;
-    const nz = meta.nz;
-
-    let sliceW = 0;
-    let sliceH = 0;
-    if (planeType === 'axial') { sliceW = nx; sliceH = ny; }
-    else if (planeType === 'sagittal') { sliceW = ny; sliceH = nz; }
-    else if (planeType === 'coronal') { sliceW = nx; sliceH = nz; }
-
-    if (sliceW === 0 || sliceH === 0) return;
-
-    const offOverlay = offscreenOverlay[planeType];
-    if (offOverlay.width !== sliceW || offOverlay.height !== sliceH) {
-      offOverlay.width = sliceW;
-      offOverlay.height = sliceH;
+    if (window.OverlayManager) {
+      window.OverlayManager.renderOverlaySlice(overlayCanvas, planeType);
     }
-
-    const offCtx = offOverlay.getContext('2d');
-    const imgData = offCtx.createImageData(sliceW, sliceH);
-    const data = imgData.data;
-
-    const sliceIdx = state.viewport.slice[planeType] !== undefined 
-      ? state.viewport.slice[planeType] 
-      : Math.floor(sliceH / 2);
-
-    const sliceVoxelCount = nx * ny;
-    let ptr = 0;
-    let hasTumorOnSlice = false;
-
-    if (planeType === 'axial') {
-      const z = Math.min(Math.max(0, sliceIdx), nz - 1);
-      const zOffset = z * sliceVoxelCount;
-
-      for (let y = 0; y < ny; y++) {
-        const rowOffset = zOffset + y * nx;
-        for (let x = 0; x < nx; x++) {
-          const label = mask[rowOffset + x];
-          if (label > 0 && isComponentVisible(label)) {
-            hasTumorOnSlice = true;
-            if (label === 1) { // NCR (Cyan)
-              data[ptr] = 6; data[ptr+1] = 182; data[ptr+2] = 212; data[ptr+3] = 190;
-            } else if (label === 2) { // ED (Amber)
-              data[ptr] = 245; data[ptr+1] = 158; data[ptr+2] = 11; data[ptr+3] = 160;
-            } else { // ET (Red)
-              data[ptr] = 239; data[ptr+1] = 68; data[ptr+2] = 68; data[ptr+3] = 220;
-            }
-          }
-          ptr += 4;
-        }
-      }
-    } else if (planeType === 'sagittal') {
-      const x = Math.min(Math.max(0, sliceIdx), nx - 1);
-
-      for (let pz = 0; pz < nz; pz++) {
-        const z = nz - 1 - pz;
-        const zOffset = z * sliceVoxelCount;
-
-        for (let y = 0; y < ny; y++) {
-          const label = mask[zOffset + y * nx + x];
-          if (label > 0 && isComponentVisible(label)) {
-            hasTumorOnSlice = true;
-            if (label === 1) {
-              data[ptr] = 6; data[ptr+1] = 182; data[ptr+2] = 212; data[ptr+3] = 190;
-            } else if (label === 2) {
-              data[ptr] = 245; data[ptr+1] = 158; data[ptr+2] = 11; data[ptr+3] = 160;
-            } else {
-              data[ptr] = 239; data[ptr+1] = 68; data[ptr+2] = 68; data[ptr+3] = 220;
-            }
-          }
-          ptr += 4;
-        }
-      }
-    } else if (planeType === 'coronal') {
-      const y = Math.min(Math.max(0, sliceIdx), ny - 1);
-
-      for (let pz = 0; pz < nz; pz++) {
-        const z = nz - 1 - pz;
-        const zOffset = z * sliceVoxelCount + y * nx;
-
-        for (let x = 0; x < nx; x++) {
-          const label = mask[zOffset + x];
-          if (label > 0 && isComponentVisible(label)) {
-            hasTumorOnSlice = true;
-            if (label === 1) {
-              data[ptr] = 6; data[ptr+1] = 182; data[ptr+2] = 212; data[ptr+3] = 190;
-            } else if (label === 2) {
-              data[ptr] = 245; data[ptr+1] = 158; data[ptr+2] = 11; data[ptr+3] = 160;
-            } else {
-              data[ptr] = 239; data[ptr+1] = 68; data[ptr+2] = 68; data[ptr+3] = 220;
-            }
-          }
-          ptr += 4;
-        }
-      }
-    }
-
-    if (!hasTumorOnSlice) return;
-
-    offCtx.putImageData(imgData, 0, 0);
-
-    ctx.save();
-    const zoom = state.viewport.zoom[planeType] || 1.0;
-    const pan = state.viewport.pan[planeType] || { x: 0, y: 0 };
-
-    ctx.translate(w / 2 + pan.x, h / 2 + pan.y);
-    ctx.scale(zoom, zoom);
-
-    const scale = Math.min((w * 0.88) / sliceW, (h * 0.88) / sliceH);
-    const drawW = sliceW * scale;
-    const drawH = sliceH * scale;
-
-    ctx.drawImage(offOverlay, -drawW / 2, -drawH / 2, drawW, drawH);
-    ctx.restore();
   }
 
   function drawHudCrosshairs(ctx, w, h) {
@@ -478,43 +350,27 @@ window.MriViewer = (function() {
 
     if (imgX < 0 || imgX >= sliceW || imgY < 0 || imgY >= sliceH) return null;
 
-    const vx = Math.floor(imgX);
-    const vy = Math.floor(imgY);
+    const u = Math.floor(imgX);
+    const v = Math.floor(imgY);
     const sliceIdx = state.viewport.slice[planeType] || 0;
 
-    let targetX = 0, targetY = 0, targetZ = 0;
-    if (planeType === 'axial') {
-      targetX = vx;
-      targetY = vy;
-      targetZ = sliceIdx;
-    } else if (planeType === 'sagittal') {
-      targetX = sliceIdx;
-      targetY = vx;
-      targetZ = nz - 1 - vy;
-    } else if (planeType === 'coronal') {
-      targetX = vx;
-      targetY = sliceIdx;
-      targetZ = nz - 1 - vy;
-    }
-
-    if (targetX < 0 || targetX >= nx || targetY < 0 || targetY >= ny || targetZ < 0 || targetZ >= nz) return null;
-
-    const index = targetZ * nx * ny + targetY * nx + targetX;
+    const coords = getVoxelCoords(planeType, u, v, sliceIdx, meta);
+    const index = coords.z * nx * ny + coords.y * nx + coords.x;
     const intensity = Math.round(voxels[index]);
     const label = mask ? mask[index] : 0;
 
     let regionName = 'Brain Tissue';
     if (intensity < (meta.minVoxel + 10)) regionName = 'Background / Air';
-    else if (label === 1) regionName = 'Necrotic Core (NCR)';
-    else if (label === 2) regionName = 'Peritumoral Edema (ED)';
-    else if (label === 3 || label === 4) regionName = 'Enhancing Tumor (ET)';
+    else if (label === 1) regionName = 'Necrotic Core (NCR) [Red]';
+    else if (label === 2) regionName = 'Peritumoral Edema (ED) [Green]';
+    else if (label === 3 || label === 4) regionName = 'Enhancing Tumor (ET) [Yellow]';
 
     return {
-      voxel: { x: targetX, y: targetY, z: targetZ },
+      voxel: coords,
       physical: {
-        x: (targetX * dx).toFixed(1),
-        y: (targetY * dy).toFixed(1),
-        z: (targetZ * dz).toFixed(1)
+        x: (coords.x * dx).toFixed(1),
+        y: (coords.y * dy).toFixed(1),
+        z: (coords.z * dz).toFixed(1)
       },
       intensity: intensity,
       region: regionName,
@@ -525,8 +381,9 @@ window.MriViewer = (function() {
   return {
     renderSlice,
     renderRealSegmentationOverlay,
-    setComponentVisibility,
     toggleCrosshair,
-    inspectVoxelAtCanvas
+    inspectVoxelAtCanvas,
+    getVoxelCoords,
+    getVoxelIndex
   };
 })();

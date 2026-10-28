@@ -6,6 +6,25 @@
 window.NiftiParser = (function() {
   'use strict';
 
+  function detectModalityKey(fileName) {
+    const name = fileName.toLowerCase();
+    if (name.includes('t1ce') || name.includes('t1c') || name.includes('t1-ce') || name.includes('t1_ce')) {
+      return 't1ce';
+    } else if (name.includes('flair')) {
+      return 'flair';
+    } else if (name.includes('t2')) {
+      return 't2';
+    } else if (name.includes('t1')) {
+      return 't1';
+    }
+    return null;
+  }
+
+  function isSegmentationFile(fileName) {
+    const name = fileName.toLowerCase();
+    return name.includes('seg') || name.includes('mask') || name.includes('label');
+  }
+
   /**
    * Low-level helper to decompress & read NIfTI header and voxels from a File object
    */
@@ -40,12 +59,17 @@ window.NiftiParser = (function() {
             nx: header.nx,
             ny: header.ny,
             nz: header.nz,
-            dx: parseFloat((header.pixDims[0] || 1.0).toFixed(2)),
-            dy: parseFloat((header.pixDims[1] || 1.0).toFixed(2)),
-            dz: parseFloat((header.pixDims[2] || 1.0).toFixed(2)),
+            dx: parseFloat((header.pixDims[0] || 1.0).toFixed(3)),
+            dy: parseFloat((header.pixDims[1] || 1.0).toFixed(3)),
+            dz: parseFloat((header.pixDims[2] || 1.0).toFixed(3)),
             datatype: `Float32 (${header.bitsPerVoxel || 32}-bit)`,
             minVoxel: Math.round(minV),
-            maxVoxel: Math.round(maxV)
+            maxVoxel: Math.round(maxV),
+            affine: header.affine,
+            axcodes: header.axcodes,
+            orientation: header.orientation,
+            sclSlope: header.sclSlope,
+            sclInter: header.sclInter
           };
 
           resolve({ header, voxels, meta });
@@ -59,28 +83,39 @@ window.NiftiParser = (function() {
   }
 
   /**
-   * Parse a single NIfTI file (standard anatomical scan or standalone segmentation)
+   * Parse a single NIfTI file (modalities or standalone segmentation)
    */
   async function parseNiftiFile(file) {
     const { voxels, meta } = await readNiftiRaw(file);
 
-    // If file is standalone BraTS segmentation mask (_seg.nii.gz)
-    const lower = file.name.toLowerCase();
-    if (lower.includes('seg') || lower.includes('mask')) {
-      // Check if current dataset matches dimensions
+    // If file is a segmentation mask
+    if (isSegmentationFile(file.name)) {
       const cur = window.AppState.state.dataset;
-      if (cur.nx === meta.nx && cur.ny === meta.ny && cur.nz === meta.nz) {
-        window.AppState.setSegmentationMask(voxels, {
-          1: 'Necrotic Core (NCR)',
-          2: 'Peritumoral Edema (ED)',
-          4: 'Enhancing Tumor (ET)'
-        });
-        return meta;
+      if (!cur.nx || cur.nx === 0) {
+        window.AppState.setDatasetMetadata(meta);
       }
+      const segMask = new Uint8Array(voxels.length);
+      for (let i = 0; i < voxels.length; i++) {
+        segMask[i] = Math.round(voxels[i]);
+      }
+      window.AppState.setSegmentationMask(segMask, {
+        1: 'Necrotic Core (NCR)',
+        2: 'Peritumoral Edema (ED)',
+        4: 'Enhancing Tumor (ET)'
+      });
+      return meta;
     }
 
-    window.AppState.setDatasetMetadata(meta);
-    window.AppState.setVolumeData(voxels);
+    // Check if this file corresponds to a specific BraTS modality
+    const modKey = detectModalityKey(file.name);
+    if (modKey) {
+      window.AppState.addModality(modKey, voxels, meta);
+      window.AppState.setModality(modKey);
+    } else {
+      window.AppState.setDatasetMetadata(meta);
+      window.AppState.setVolumeData(voxels);
+    }
+
     return meta;
   }
 
@@ -90,7 +125,6 @@ window.NiftiParser = (function() {
   async function parseBraTSSeries(files) {
     if (!files || files.length === 0) return null;
 
-    // Categorize files by BraTS modality
     let t1File = null;
     let t1ceFile = null;
     let t2File = null;
@@ -100,22 +134,18 @@ window.NiftiParser = (function() {
 
     files.forEach(f => {
       const name = f.name.toLowerCase();
-      if (name.includes('t1ce') || name.includes('t1c') || name.includes('t1-ce')) {
-        t1ceFile = f;
-      } else if (name.includes('flair')) {
-        flairFile = f;
-      } else if (name.includes('t2')) {
-        t2File = f;
-      } else if (name.includes('t1')) {
-        t1File = f;
-      } else if (name.includes('seg') || name.includes('mask')) {
+      if (isSegmentationFile(name)) {
         segFile = f;
       } else {
-        others.push(f);
+        const mod = detectModalityKey(name);
+        if (mod === 't1ce') t1ceFile = f;
+        else if (mod === 'flair') flairFile = f;
+        else if (mod === 't2') t2File = f;
+        else if (mod === 't1') t1File = f;
+        else others.push(f);
       }
     });
 
-    // If none matched specific modalities, fallback to first file
     const primaryFile = flairFile || t1ceFile || t1File || t2File || files[0];
     const primaryResult = await readNiftiRaw(primaryFile);
 
@@ -150,7 +180,7 @@ window.NiftiParser = (function() {
       window.AppState.setModalities(modalitiesMap, activeKey);
     }
 
-    // If BraTS segmentation mask is included, unpack and register it
+    // If segmentation file was included, parse and apply
     if (segFile) {
       try {
         const segRes = await readNiftiRaw(segFile);
@@ -164,7 +194,7 @@ window.NiftiParser = (function() {
           4: 'Enhancing Tumor (ET)'
         });
       } catch (e) {
-        console.warn("Failed to parse BraTS _seg file:", e);
+        console.warn("Failed to parse BraTS segmentation file:", e);
       }
     }
 
@@ -174,6 +204,8 @@ window.NiftiParser = (function() {
   return {
     readNiftiRaw,
     parseNiftiFile,
-    parseBraTSSeries
+    parseBraTSSeries,
+    detectModalityKey,
+    isSegmentationFile
   };
 })();
