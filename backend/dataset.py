@@ -27,6 +27,7 @@ import torch
 from torch.utils.data import Dataset
 
 import monai
+import nibabel as nib
 from monai.transforms import (
     Compose,
     SpatialPadd,
@@ -38,6 +39,131 @@ from monai.transforms import (
     MapTransform
 )
 from monai.data import DataLoader, list_data_collate
+
+
+def raw_to_model_labels(seg: np.ndarray) -> np.ndarray:
+    """Map BraTS raw labels (0, 1, 2, 4) to contiguous model indices (0, 1, 2, 3)."""
+    out = np.zeros_like(seg, dtype=np.int64)
+    out[seg == 1] = 1
+    out[seg == 2] = 2
+    out[seg == 4] = 3
+    return out
+
+
+def model_to_raw_labels(seg: np.ndarray) -> np.ndarray:
+    """Map model predicted indices (0, 1, 2, 3) back to official BraTS raw labels (0, 1, 2, 4)."""
+    out = np.zeros_like(seg, dtype=np.uint8)
+    out[seg == 1] = 1
+    out[seg == 2] = 2
+    out[seg == 3] = 4
+    return out
+
+
+def normalize_intensity(volume: np.ndarray) -> np.ndarray:
+    """Z-score intensity normalization on non-zero brain voxels."""
+    out = np.zeros_like(volume, dtype=np.float32)
+    mask = volume > 0
+    if np.any(mask):
+        mean = float(np.mean(volume[mask]))
+        std = float(np.std(volume[mask]))
+        if std > 1e-6:
+            out[mask] = (volume[mask] - mean) / std
+        else:
+            out[mask] = volume[mask] - mean
+    return out
+
+
+def extract_brain_bbox(volume_4ch: np.ndarray, margin: int = 5) -> Tuple[slice, slice, slice]:
+    """Compute minimal 3D bounding box enclosing the brain."""
+    mask = np.any(volume_4ch > 0, axis=0)
+    coords = np.argwhere(mask)
+    if coords.size == 0:
+        return slice(None), slice(None), slice(None)
+
+    d_min, h_min, w_min = coords.min(axis=0)
+    d_max, h_max, w_max = coords.max(axis=0) + 1
+
+    D, H, W = mask.shape
+    d_min = max(0, d_min - margin)
+    h_min = max(0, h_min - margin)
+    w_min = max(0, w_min - margin)
+
+    d_max = min(D, d_max + margin)
+    h_max = min(H, h_max + margin)
+    w_max = min(W, w_max + margin)
+
+    return slice(d_min, d_max), slice(h_min, h_max), slice(w_min, w_max)
+
+
+def generate_synthetic_case(
+    output_dir: str,
+    subject_id: str = "BraTS20_Synthetic_001",
+    shape: Tuple[int, int, int] = (240, 240, 155)
+) -> str:
+    """Generate realistic synthetic BraTS 2020 multi-modal volume and ground-truth segmentation."""
+    os.makedirs(output_dir, exist_ok=True)
+    subj_folder = os.path.join(output_dir, subject_id)
+    os.makedirs(subj_folder, exist_ok=True)
+
+    nx, ny, nz = shape
+    x = np.linspace(-1, 1, nx, dtype=np.float32)[:, None, None]
+    y = np.linspace(-1, 1, ny, dtype=np.float32)[None, :, None]
+    z = np.linspace(-1, 1, nz, dtype=np.float32)[None, None, :]
+
+    r_brain = (x / 0.8)**2 + (y / 0.88)**2 + (z / 0.75)**2
+    brain_mask = r_brain <= 1.0
+
+    parenchyma = np.where(brain_mask, 100.0 + 30.0 * np.sin(x * 5) * np.cos(y * 5), 0.0).astype(np.float32)
+
+    r_vent = (np.abs(x) / 0.15)**2 + ((y + 0.05) / 0.35)**2 + (z / 0.3)**2
+    vent_mask = brain_mask & (r_vent <= 1.0) & (np.abs(x) > 0.02)
+
+    lx, ly, lz = 0.28, 0.15, 0.20
+    lr_x, lr_y, lr_z = 0.18, 0.15, 0.16
+    r_tumor = ((x - lx) / lr_x)**2 + ((y - ly) / lr_y)**2 + ((z - lz) / lr_z)**2
+
+    seg = np.zeros(shape, dtype=np.uint8)
+    seg[brain_mask & (r_tumor <= 1.0)] = 2        # Edema (ED = 2)
+    seg[brain_mask & (r_tumor < 0.65)] = 4        # Enhancing Tumor (ET = 4)
+    seg[brain_mask & (r_tumor < 0.30)] = 1        # Necrotic Core (NCR = 1)
+
+    t1 = parenchyma.copy()
+    t1[vent_mask] = 20.0
+    t1[seg == 1] = 30.0
+    t1[seg == 2] = 70.0
+    t1[seg == 4] = 95.0
+
+    t1ce = t1.copy()
+    t1ce[seg == 4] = 220.0
+
+    t2 = parenchyma * 0.8
+    t2[vent_mask] = 240.0
+    t2[seg == 2] = 210.0
+    t2[seg == 1] = 160.0
+    t2[seg == 4] = 140.0
+
+    flair = parenchyma * 0.85
+    flair[vent_mask] = 15.0
+    flair[seg == 2] = 230.0
+    flair[seg == 4] = 180.0
+    flair[seg == 1] = 120.0
+
+    affine = np.diag([1.0, 1.0, 1.0, 1.0])
+
+    files = {
+        f"{subject_id}_t1.nii.gz": t1,
+        f"{subject_id}_t1ce.nii.gz": t1ce,
+        f"{subject_id}_t2.nii.gz": t2,
+        f"{subject_id}_flair.nii.gz": flair,
+        f"{subject_id}_seg.nii.gz": seg
+    }
+
+    for fname, arr in files.items():
+        fpath = os.path.join(subj_folder, fname)
+        img = nib.Nifti1Image(arr, affine)
+        nib.save(img, fpath)
+
+    return subj_folder
 
 
 class ConvertToBraTSTargetsd(MapTransform):

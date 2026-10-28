@@ -99,7 +99,7 @@ class UNet3D(nn.Module):
 
     Args:
         in_channels: Number of input MRI modalities (default: 4 for T1, T1ce, T2, FLAIR).
-        out_channels: Number of target segmentation classes (default: 4).
+        out_channels: Number of target segmentation channels (default: 3 for WT, TC, ET).
         base_filters: Channel width multiplier (default: 16 for RTX 3050 6GB; 32 for higher VRAM).
         use_residual: Enable residual connections across encoder/decoder blocks.
         dropout_p: Dropout probability in bottleneck and deep decoder.
@@ -107,7 +107,7 @@ class UNet3D(nn.Module):
     def __init__(
         self,
         in_channels: int = 4,
-        out_channels: int = 4,
+        out_channels: int = 3,
         base_filters: int = 16,
         use_residual: bool = True,
         dropout_p: float = 0.15
@@ -153,7 +153,7 @@ class UNet3D(nn.Module):
 
 class ResidualUNet3D(UNet3D):
     """Convenience alias for UNet3D with residual connections enabled."""
-    def __init__(self, in_channels: int = 4, out_channels: int = 4, base_filters: int = 16, dropout_p: float = 0.15):
+    def __init__(self, in_channels: int = 4, out_channels: int = 3, base_filters: int = 16, dropout_p: float = 0.15):
         super().__init__(
             in_channels=in_channels,
             out_channels=out_channels,
