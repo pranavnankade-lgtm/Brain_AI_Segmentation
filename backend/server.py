@@ -13,6 +13,7 @@ import os
 import io
 import uuid
 import tempfile
+from contextlib import asynccontextmanager
 from typing import Optional, Dict, Tuple
 
 import numpy as np
@@ -27,10 +28,18 @@ from .models.unet3d import ResidualUNet3D
 from .dataset import normalize_intensity, generate_synthetic_case
 from .inference import SlidingWindowInferer, compute_volumetrics, save_segmentation_nifti
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_model()
+    yield
+
+
 app = FastAPI(
     title="BrainVision 3D - BraTS Tumor Segmentation API",
     version="2.0.0",
-    description="Clinical multi-modal brain tumor segmentation workstation backend"
+    description="Clinical multi-modal brain tumor segmentation workstation backend",
+    lifespan=lifespan
 )
 
 # Enable CORS for browser client
@@ -117,9 +126,6 @@ def load_model(checkpoint_path: Optional[str] = None):
     return INFERER
 
 
-@app.on_event("startup")
-async def startup_event():
-    load_model()
 
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

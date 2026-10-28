@@ -112,6 +112,20 @@ def test_sliding_window_inference():
     assert unique_labels.issubset({0, 1, 2, 4})
 
 
+def test_api_status_endpoint():
+    from fastapi.testclient import TestClient
+    from backend.server import app
+
+    client = TestClient(app)
+    response = client.get("/api/status")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "online"
+    assert "telemetry" in data
+    assert "model" in data
+    assert data["model"]["input_modalities"] == ["T1", "T1ce", "T2", "FLAIR"]
+
+
 if __name__ == "__main__":
     test_synthetic_generation()
     test_label_mapping()
