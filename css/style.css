@@ -684,6 +684,45 @@ input, select {
 .bar-fill.yellow { background-color: #F59E0B; }
 .bar-fill.cyan { background-color: #06B6D4; }
 
+/* Quick Window Presets Pills */
+.quick-presets-pills {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.preset-pill-btn {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid var(--border-light);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.preset-pill-btn:hover {
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+}
+
+.preset-pill-btn.active {
+  background: rgba(0, 240, 255, 0.2);
+  color: #00F0FF;
+  border-color: #00F0FF;
+  box-shadow: 0 0 6px rgba(0, 240, 255, 0.4);
+}
+
+.card-tool-btn.active-ruler {
+  background: rgba(0, 240, 255, 0.25) !important;
+  color: #00F0FF !important;
+  border-color: #00F0FF !important;
+  box-shadow: 0 0 8px rgba(0, 240, 255, 0.5) !important;
+}
+
 /* Reports Page */
 .report-paper-card {
   background-color: #FFFFFF;

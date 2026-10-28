@@ -25,6 +25,18 @@ window.MriViewer = (function() {
     coronal: true
   };
 
+  // Interactive Caliper / Measurement Tool State per plane
+  const calipers = {
+    axial: null,     // { p1: { u, v }, p2: { u, v }, lengthMm: float }
+    sagittal: null,
+    coronal: null
+  };
+  const activeTool = {
+    axial: 'default', // 'default', 'ruler'
+    sagittal: 'default',
+    coronal: 'default'
+  };
+
   // High-fidelity synthetic brain cache
   let syntheticVolume = null;
 
@@ -272,6 +284,130 @@ window.MriViewer = (function() {
     if (hudCrosshairs[planeType]) {
       drawHudCrosshairs(ctx, w, h);
     }
+
+    // Render Caliper Measurement if active
+    if (calipers[planeType]) {
+      drawCaliper(ctx, w, h, planeType, meta, state.viewport);
+    }
+  }
+
+  function sliceToScreenCoords(u, v, planeType, w, h, meta, viewport) {
+    let sliceW = 0, sliceH = 0, su = 1.0, sv = 1.0;
+    if (planeType === 'axial') { sliceW = meta.nx; sliceH = meta.ny; su = meta.dx || 1.0; sv = meta.dy || 1.0; }
+    else if (planeType === 'sagittal') { sliceW = meta.ny; sliceH = meta.nz; su = meta.dy || 1.0; sv = meta.dz || 1.0; }
+    else if (planeType === 'coronal') { sliceW = meta.nx; sliceH = meta.nz; su = meta.dx || 1.0; sv = meta.dz || 1.0; }
+
+    const mmW = sliceW * su;
+    const mmH = sliceH * sv;
+    const scale = Math.min((w * 0.88) / mmW, (h * 0.88) / mmH);
+    const zoom = viewport.zoom[planeType] || 1.0;
+    const pan = viewport.pan[planeType] || { x: 0, y: 0 };
+
+    const drawW = mmW * scale * zoom;
+    const drawH = mmH * scale * zoom;
+    const originX = w / 2 + pan.x - drawW / 2;
+    const originY = h / 2 + pan.y - drawH / 2;
+
+    const screenX = originX + (u / sliceW) * drawW;
+    const screenY = originY + (v / sliceH) * drawH;
+    return { x: screenX, y: screenY };
+  }
+
+  function screenToSliceCoords(screenX, screenY, planeType, w, h, meta, viewport) {
+    let sliceW = 0, sliceH = 0, su = 1.0, sv = 1.0;
+    if (planeType === 'axial') { sliceW = meta.nx; sliceH = meta.ny; su = meta.dx || 1.0; sv = meta.dy || 1.0; }
+    else if (planeType === 'sagittal') { sliceW = meta.ny; sliceH = meta.nz; su = meta.dy || 1.0; sv = meta.dz || 1.0; }
+    else if (planeType === 'coronal') { sliceW = meta.nx; sliceH = meta.nz; su = meta.dx || 1.0; sv = meta.dz || 1.0; }
+
+    const mmW = sliceW * su;
+    const mmH = sliceH * sv;
+    const scale = Math.min((w * 0.88) / mmW, (h * 0.88) / mmH);
+    const zoom = viewport.zoom[planeType] || 1.0;
+    const pan = viewport.pan[planeType] || { x: 0, y: 0 };
+
+    const drawW = mmW * scale * zoom;
+    const drawH = mmH * scale * zoom;
+    const originX = w / 2 + pan.x - drawW / 2;
+    const originY = h / 2 + pan.y - drawH / 2;
+
+    const u = ((screenX - originX) / drawW) * sliceW;
+    const v = ((screenY - originY) / drawH) * sliceH;
+    return { u, v };
+  }
+
+  function computePhysicalDistanceMm(p1, p2, planeType, meta) {
+    let su = 1.0, sv = 1.0;
+    if (planeType === 'axial') { su = meta.dx || 1.0; sv = meta.dy || 1.0; }
+    else if (planeType === 'sagittal') { su = meta.dy || 1.0; sv = meta.dz || 1.0; }
+    else if (planeType === 'coronal') { su = meta.dx || 1.0; sv = meta.dz || 1.0; }
+
+    const du = (p2.u - p1.u) * su;
+    const dv = (p2.v - p1.v) * sv;
+    return Math.sqrt(du * du + dv * dv);
+  }
+
+  function drawCaliper(ctx, w, h, planeType, meta, viewport) {
+    const c = calipers[planeType];
+    if (!c || !c.p1 || !c.p2) return;
+
+    const pt1 = sliceToScreenCoords(c.p1.u, c.p1.v, planeType, w, h, meta, viewport);
+    const pt2 = sliceToScreenCoords(c.p2.u, c.p2.v, planeType, w, h, meta, viewport);
+    const distMm = computePhysicalDistanceMm(c.p1, c.p2, planeType, meta);
+
+    ctx.save();
+    ctx.strokeStyle = '#00F0FF';
+    ctx.fillStyle = '#00F0FF';
+    ctx.lineWidth = 1.5;
+
+    // Measurement line
+    ctx.beginPath();
+    ctx.moveTo(pt1.x, pt1.y);
+    ctx.lineTo(pt2.x, pt2.y);
+    ctx.stroke();
+
+    // Cross endpoint ticks
+    const angle = Math.atan2(pt2.y - pt1.y, pt2.x - pt1.x);
+    const perp = angle + Math.PI / 2;
+    const tickLen = 6;
+
+    [pt1, pt2].forEach(pt => {
+      ctx.beginPath();
+      ctx.moveTo(pt.x + Math.cos(perp) * tickLen, pt.y + Math.sin(perp) * tickLen);
+      ctx.lineTo(pt.x - Math.cos(perp) * tickLen, pt.y - Math.sin(perp) * tickLen);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Length Pill Badge
+    const midX = (pt1.x + pt2.x) / 2;
+    const midY = (pt1.y + pt2.y) / 2;
+    const text = `${distMm.toFixed(1)} mm`;
+
+    ctx.font = 'bold 11px Inter, monospace';
+    const textW = ctx.measureText(text).width;
+    const pillW = textW + 12;
+    const pillH = 18;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+    ctx.strokeStyle = '#00F0FF';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(midX - pillW / 2, midY - pillH / 2 - 12, pillW, pillH, 4);
+    } else {
+      ctx.rect(midX - pillW / 2, midY - pillH / 2 - 12, pillW, pillH);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#00F0FF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, midX, midY - 12);
+
+    ctx.restore();
   }
 
   /**
@@ -396,6 +532,14 @@ window.MriViewer = (function() {
     toggleCrosshair,
     inspectVoxelAtCanvas,
     getVoxelCoords,
-    getVoxelIndex
+    getVoxelIndex,
+    setCaliper: (plane, c) => { calipers[plane] = c; },
+    getCaliper: (plane) => calipers[plane],
+    clearCaliper: (plane) => { calipers[plane] = null; },
+    setTool: (plane, tool) => { activeTool[plane] = tool; },
+    getTool: (plane) => activeTool[plane],
+    screenToSliceCoords,
+    sliceToScreenCoords,
+    computePhysicalDistanceMm
   };
 })();

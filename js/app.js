@@ -318,6 +318,19 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.classList.toggle('active-tool');
         window.MriViewer.toggleCrosshair(plane);
         renderAllViews();
+      } else if (action === 'ruler' && plane) {
+        const isCurrentlyActive = btn.classList.contains('active-ruler');
+        document.querySelectorAll(`.card-tool-btn[data-action="ruler"][data-plane="${plane}"]`).forEach(b => b.classList.remove('active-ruler'));
+        if (!isCurrentlyActive) {
+          btn.classList.add('active-ruler');
+          if (window.MriViewer) window.MriViewer.setTool(plane, 'ruler');
+        } else {
+          if (window.MriViewer) {
+            window.MriViewer.setTool(plane, 'default');
+            window.MriViewer.clearCaliper(plane);
+          }
+        }
+        renderAllViews();
       } else if (action === 'contrast') {
         if (sliderWW && sliderWL) {
           sliderWW.value = 1200;
@@ -332,6 +345,115 @@ document.addEventListener('DOMContentLoaded', () => {
         toggleMaximizePanel(panel);
       }
     });
+  });
+
+  // 7b. Interactive 2D Slice Canvas Mouse Handlers (Caliper Measurement, Pan, Right-Click WW/WL Drag & Wheel Navigation)
+  [
+    { canvas: canvasAxial, plane: 'axial' },
+    { canvas: canvasSagittal, plane: 'sagittal' },
+    { canvas: canvasCoronal, plane: 'coronal' }
+  ].forEach(({ canvas, plane }) => {
+    if (!canvas) return;
+
+    let isLeftDown = false;
+    let isRightDown = false;
+    let startX = 0, startY = 0;
+    let startWW = 1500, startWL = 750;
+    let startPanX = 0, startPanY = 0;
+    let isDrawingRuler = false;
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('mousedown', (e) => {
+      startX = e.clientX;
+      startY = e.clientY;
+      const tool = window.MriViewer ? window.MriViewer.getTool(plane) : 'default';
+
+      if (e.button === 0) { // Left Click
+        isLeftDown = true;
+        if (tool === 'ruler' && window.MriViewer) {
+          isDrawingRuler = true;
+          const meta = window.AppState.state.dataset;
+          const vp = window.AppState.state.viewport;
+          const p1 = window.MriViewer.screenToSliceCoords(e.offsetX, e.offsetY, plane, canvas.width, canvas.height, meta, vp);
+          window.MriViewer.setCaliper(plane, { p1, p2: p1, lengthMm: 0 });
+          renderAllViews();
+        } else {
+          // Pan
+          const currentPan = window.AppState.state.viewport.pan[plane] || { x: 0, y: 0 };
+          startPanX = currentPan.x;
+          startPanY = currentPan.y;
+        }
+      } else if (e.button === 2) { // Right Click (Window/Level adjustment)
+        isRightDown = true;
+        startWW = window.AppState.state.viewport.windowWidth || 1500;
+        startWL = window.AppState.state.viewport.windowLevel || 750;
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isLeftDown && !isRightDown) return;
+
+      if (isLeftDown) {
+        if (isDrawingRuler && window.MriViewer) {
+          const rect = canvas.getBoundingClientRect();
+          const canvasX = e.clientX - rect.left;
+          const canvasY = e.clientY - rect.top;
+          const meta = window.AppState.state.dataset;
+          const vp = window.AppState.state.viewport;
+          const p2 = window.MriViewer.screenToSliceCoords(canvasX, canvasY, plane, canvas.width, canvas.height, meta, vp);
+          const existing = window.MriViewer.getCaliper(plane);
+          if (existing && existing.p1) {
+            const dist = window.MriViewer.computePhysicalDistanceMm(existing.p1, p2, plane, meta);
+            window.MriViewer.setCaliper(plane, { p1: existing.p1, p2, lengthMm: dist });
+            renderAllViews();
+          }
+        } else {
+          // Pan Viewport
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          window.AppState.state.viewport.pan[plane] = { x: startPanX + dx, y: startPanY + dy };
+          renderAllViews();
+        }
+      } else if (isRightDown) {
+        // Right drag: horizontal dx changes WW, vertical dy changes WL
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        const newWW = Math.max(20, Math.min(3000, Math.round(startWW + dx * 2.5)));
+        const newWL = Math.max(-500, Math.min(2000, Math.round(startWL - dy * 2.5)));
+
+        if (sliderWW) sliderWW.value = newWW;
+        if (sliderWL) sliderWL.value = newWL;
+        triggerWindowLevelChange(newWW, newWL);
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) {
+        isLeftDown = false;
+        isDrawingRuler = false;
+      } else if (e.button === 2) {
+        isRightDown = false;
+      }
+    });
+
+    // Double-click clears ruler measurement on this plane
+    canvas.addEventListener('dblclick', () => {
+      if (window.MriViewer) {
+        window.MriViewer.clearCaliper(plane);
+        renderAllViews();
+      }
+    });
+
+    // Mouse Wheel Slice Navigation
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const dir = e.deltaY > 0 ? -1 : 1;
+      const current = window.AppState.state.viewport.slice[plane] || 0;
+      const max = window.AppState.state.viewport.maxSlice[plane] || 200;
+      const next = Math.max(0, Math.min(max, current + dir));
+      setSlice(plane, next);
+    }, { passive: false });
   });
 
   // 8. 3D Viewport Controls & Bindings
@@ -592,25 +714,61 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  if (selectPreset) {
-    selectPreset.addEventListener('change', (e) => {
-      const val = e.target.value;
-      let ww = 1500, wl = 750;
-      if (val === 'bone') { ww = 2500; wl = 500; }
-      else if (val === 'high-contrast') { ww = 800; wl = 400; }
-      else if (val === 'brain-parenchyma') { ww = 1200; wl = 600; }
+  const CLINICAL_PRESETS = {
+    'brain': { ww: 400, wl: 120 },
+    'stroke': { ww: 180, wl: 90 },
+    'subdural': { ww: 600, wl: 250 },
+    'tumor': { ww: 300, wl: 150 },
+    'bone': { ww: 2500, wl: 500 },
+    'soft-tissue': { ww: 1500, wl: 750 },
+    'auto': null
+  };
 
-      if (sliderWW) sliderWW.value = ww;
-      if (sliderWL) sliderWL.value = wl;
-      triggerWindowLevelChange(ww, wl);
+  function applyPreset(presetKey) {
+    let ww = 1500, wl = 750;
+    if (presetKey === 'auto') {
+      const ds = window.AppState.state.dataset;
+      const minV = ds.minVoxel || 0;
+      const maxV = ds.maxVoxel || 255;
+      const range = Math.max(1, maxV - minV);
+      ww = Math.round(range * 0.85);
+      wl = Math.round(minV + range * 0.45);
+    } else if (CLINICAL_PRESETS[presetKey]) {
+      ww = CLINICAL_PRESETS[presetKey].ww;
+      wl = CLINICAL_PRESETS[presetKey].wl;
+    }
+
+    if (sliderWW) sliderWW.value = ww;
+    if (sliderWL) sliderWL.value = wl;
+    triggerWindowLevelChange(ww, wl);
+
+    // Update pill buttons active state
+    document.querySelectorAll('.preset-pill-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-preset') === presetKey);
     });
+    if (selectPreset) selectPreset.value = presetKey;
   }
+
+  if (selectPreset) {
+    selectPreset.addEventListener('change', (e) => applyPreset(e.target.value));
+  }
+
+  document.querySelectorAll('.preset-pill-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const p = e.target.getAttribute('data-preset');
+      applyPreset(p);
+    });
+  });
 
   if (btnResetWL) {
     btnResetWL.addEventListener('click', () => {
-      if (sliderWW) sliderWW.value = 1500;
-      if (sliderWL) sliderWL.value = 750;
-      triggerWindowLevelChange(1500, 750);
+      applyPreset('brain');
+      ['axial', 'sagittal', 'coronal'].forEach(p => {
+        window.AppState.state.viewport.zoom[p] = 1.0;
+        window.AppState.state.viewport.pan[p] = { x: 0, y: 0 };
+        if (window.MriViewer) window.MriViewer.clearCaliper(p);
+      });
+      renderAllViews();
     });
   }
 
