@@ -15,7 +15,8 @@ from typing import Optional
 import numpy as np
 import nibabel as nib
 from fastapi import FastAPI, File, UploadFile, HTTPException, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
@@ -32,6 +33,24 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Workspace Root Directory (contains index.html, js, css, assets)
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Mount static frontend assets
+for folder in ["css", "js", "assets"]:
+    f_path = os.path.join(ROOT_DIR, folder)
+    if os.path.exists(f_path):
+        app.mount(f"/{folder}", StaticFiles(directory=f_path), name=folder)
+
+
+@app.get("/")
+async def serve_workstation():
+    """Serves the main BrainVision 3D workstation interface."""
+    index_path = os.path.join(ROOT_DIR, "index.html")
+    if os.path.exists(index_path):
+        return FileResponse(index_path)
+    return {"status": "ok", "message": "BrainVision 3D Workstation API active at /health and /segment"}
 
 
 @app.get("/health")
