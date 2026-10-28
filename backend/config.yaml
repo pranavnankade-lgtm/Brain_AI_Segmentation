@@ -22,11 +22,14 @@ model:
 training:
   patch_size: [96, 96, 96]   # Default 96^3 fits comfortably within 6 GB VRAM; configurable to 128^3
   batch_size: 1
+  grad_accum_steps: 2        # Effective batch size = 2
+  epochs: 20
   num_workers: 0             # 0 is recommended for stable multiprocessing on Windows
   amp: true                  # Automatic Mixed Precision (torch.cuda.amp) required for 6 GB VRAM
   pos_sample_ratio: 0.67     # 2:1 ratio oversampling tumor-containing patches
   learning_rate: 0.0002
   weight_decay: 0.00001
+  checkpoints_dir: "backend/checkpoints"
 
 hardware:
   device: "cuda"
