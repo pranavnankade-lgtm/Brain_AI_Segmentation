@@ -7,22 +7,25 @@ window.NiftiParser = (function() {
   'use strict';
 
   function detectModalityKey(fileName) {
-    const name = fileName.toLowerCase();
-    if (name.includes('t1ce') || name.includes('t1c') || name.includes('t1-ce') || name.includes('t1_ce')) {
+    const base = fileName.toLowerCase().replace(/(\.nii|\.nii\.gz|\.gz)$/i, '');
+    if (/(?:[_\-.]|^)(t1ce|t1-ce|t1_ce|t1c)(?:[_\-.]|$)/i.test(base)) {
       return 't1ce';
-    } else if (name.includes('flair')) {
+    }
+    if (/(?:[_\-.]|^)flair(?:[_\-.]|$)/i.test(base)) {
       return 'flair';
-    } else if (name.includes('t2')) {
+    }
+    if (/(?:[_\-.]|^)t2(?:[_\-.]|$)/i.test(base)) {
       return 't2';
-    } else if (name.includes('t1')) {
+    }
+    if (/(?:[_\-.]|^)t1(?:[_\-.]|$)/i.test(base)) {
       return 't1';
     }
     return null;
   }
 
   function isSegmentationFile(fileName) {
-    const name = fileName.toLowerCase();
-    return name.includes('seg') || name.includes('mask') || name.includes('label');
+    const base = fileName.toLowerCase().replace(/(\.nii|\.nii\.gz|\.gz)$/i, '');
+    return /(?:[_\-.]|^)(seg|mask|label|truth|groundtruth)(?:[_\-.]|$)/i.test(base);
   }
 
   /**
@@ -91,8 +94,10 @@ window.NiftiParser = (function() {
     // If file is a segmentation mask
     if (isSegmentationFile(file.name)) {
       const cur = window.AppState.state.dataset;
-      if (!cur.nx || cur.nx === 0) {
+      if (!cur.nx || cur.nx === 0 || cur.fileName === 'mni152.nii.gz') {
         window.AppState.setDatasetMetadata(meta);
+      } else if (meta.nx !== cur.nx || meta.ny !== cur.ny || meta.nz !== cur.nz) {
+        throw new Error(`Dimension mismatch in segmentation file "${file.name}": Expected ${cur.nx}x${cur.ny}x${cur.nz}, but got ${meta.nx}x${meta.ny}x${meta.nz}.`);
       }
       const segMask = new Uint8Array(voxels.length);
       for (let i = 0; i < voxels.length; i++) {
@@ -146,8 +151,21 @@ window.NiftiParser = (function() {
       }
     });
 
+    // Default to FLAIR as primary modality if present, otherwise t1ce, t1, t2
     const primaryFile = flairFile || t1ceFile || t1File || t2File || files[0];
     const primaryResult = await readNiftiRaw(primaryFile);
+    const { nx, ny, nz } = primaryResult.meta;
+
+    // Build series label: e.g. "BraTS20_Validation_121 (4 Modalities)"
+    const basePatientId = primaryFile.name.replace(/([_\-.](flair|t1ce|t1-ce|t1|t2|seg|mask))?(\.nii|\.nii\.gz|\.gz)$/i, '');
+    const loadedMods = [
+      flairFile ? 'FLAIR' : null,
+      t1ceFile ? 'T1CE' : null,
+      t1File ? 'T1' : null,
+      t2File ? 'T2' : null
+    ].filter(Boolean);
+
+    primaryResult.meta.fileName = `${basePatientId} (${loadedMods.length > 0 ? loadedMods.join(', ') : 'BraTS'})`;
 
     window.AppState.setDatasetMetadata(primaryResult.meta);
     window.AppState.setVolumeData(primaryResult.voxels);
@@ -158,44 +176,44 @@ window.NiftiParser = (function() {
     if (t1ceFile && t1ceFile === primaryFile) modalitiesMap['t1ce'] = primaryResult.voxels;
     if (t2File && t2File === primaryFile) modalitiesMap['t2'] = primaryResult.voxels;
 
-    // Load remaining modalities asynchronously
+    // Load remaining modalities and validate dimensions match primary volume
     const otherModFiles = [
-      { key: 't1', file: t1File },
+      { key: 'flair', file: flairFile },
       { key: 't1ce', file: t1ceFile },
-      { key: 't2', file: t2File },
-      { key: 'flair', file: flairFile }
+      { key: 't1', file: t1File },
+      { key: 't2', file: t2File }
     ].filter(item => item.file && item.file !== primaryFile);
 
     for (const item of otherModFiles) {
-      try {
-        const res = await readNiftiRaw(item.file);
-        modalitiesMap[item.key] = res.voxels;
-      } catch (e) {
-        console.warn(`Could not parse modality ${item.key}:`, e);
+      const res = await readNiftiRaw(item.file);
+      if (res.meta.nx !== nx || res.meta.ny !== ny || res.meta.nz !== nz) {
+        throw new Error(`Dimension mismatch in "${item.file.name}": Expected ${nx}x${ny}x${nz}, but got ${res.meta.nx}x${res.meta.ny}x${res.meta.nz}.`);
       }
+      modalitiesMap[item.key] = res.voxels;
     }
 
     if (Object.keys(modalitiesMap).length > 0) {
-      const activeKey = flairFile ? 'flair' : (t1ceFile ? 't1ce' : 't1');
-      window.AppState.setModalities(modalitiesMap, activeKey);
+      const activeKey = flairFile ? 'flair' : (t1ceFile ? 't1ce' : (t1File ? 't1' : 't2'));
+      window.AppState.setModalities(modalitiesMap, activeKey, primaryResult.meta);
     }
 
-    // If segmentation file was included, parse and apply
+    // Optional segmentation file
     if (segFile) {
-      try {
-        const segRes = await readNiftiRaw(segFile);
-        const segMask = new Uint8Array(segRes.voxels.length);
-        for (let i = 0; i < segRes.voxels.length; i++) {
-          segMask[i] = Math.round(segRes.voxels[i]);
-        }
-        window.AppState.setSegmentationMask(segMask, {
-          1: 'Necrotic Core (NCR)',
-          2: 'Peritumoral Edema (ED)',
-          4: 'Enhancing Tumor (ET)'
-        });
-      } catch (e) {
-        console.warn("Failed to parse BraTS segmentation file:", e);
+      const segRes = await readNiftiRaw(segFile);
+      if (segRes.meta.nx !== nx || segRes.meta.ny !== ny || segRes.meta.nz !== nz) {
+        throw new Error(`Dimension mismatch in segmentation file "${segFile.name}": Expected ${nx}x${ny}x${nz}, but got ${segRes.meta.nx}x${segRes.meta.ny}x${segRes.meta.nz}.`);
       }
+      const segMask = new Uint8Array(segRes.voxels.length);
+      for (let i = 0; i < segRes.voxels.length; i++) {
+        segMask[i] = Math.round(segRes.voxels[i]);
+      }
+      window.AppState.setSegmentationMask(segMask, {
+        1: 'Necrotic Core (NCR)',
+        2: 'Peritumoral Edema (ED)',
+        4: 'Enhancing Tumor (ET)'
+      });
+    } else {
+      window.AppState.clearSegmentation();
     }
 
     return primaryResult.meta;

@@ -124,18 +124,38 @@ window.AppState = (function() {
 
   function addModality(modKey, voxels, meta = null) {
     const key = modKey.toLowerCase();
-    state.modalities[key] = voxels;
-    if (meta && (!state.dataset.nx || state.dataset.nx === 0)) {
-      setDatasetMetadata(meta);
+    const isSample = state.dataset.fileName === 'mni152.nii.gz' || !state.dataset.fileName;
+
+    if (meta) {
+      if (isSample || !state.dataset.nx || state.dataset.nx === 0) {
+        // Clear previous sample series
+        state.modalities = { t1: null, t1ce: null, t2: null, flair: null };
+        state.segmentationMask = null;
+        state.segmentationMetrics = null;
+        setDatasetMetadata(meta);
+      } else {
+        // Validate dimensions match existing dataset
+        if (state.dataset.nx !== meta.nx || state.dataset.ny !== meta.ny || state.dataset.nz !== meta.nz) {
+          throw new Error(`Dimension mismatch in "${meta.fileName || key}": Expected ${state.dataset.nx}x${state.dataset.ny}x${state.dataset.nz}, but got ${meta.nx}x${meta.ny}x${meta.nz}.`);
+        }
+      }
     }
-    if (!state.volume || state.currentModality === key) {
+
+    state.modalities[key] = voxels;
+    if (!state.volume || state.currentModality === key || key === 'flair') {
       state.currentModality = key;
       state.volume = voxels;
     }
     notify();
   }
 
-  function setModalities(modalitiesMap, active = 'flair') {
+  function setModalities(modalitiesMap, active = 'flair', meta = null) {
+    if (meta) {
+      state.modalities = { t1: null, t1ce: null, t2: null, flair: null };
+      state.segmentationMask = null;
+      state.segmentationMetrics = null;
+      setDatasetMetadata(meta);
+    }
     state.modalities = Object.assign({}, state.modalities, modalitiesMap);
     const chosen = state.modalities[active] ? active : Object.keys(modalitiesMap)[0];
     if (chosen && state.modalities[chosen]) {
@@ -157,6 +177,13 @@ window.AppState = (function() {
   }
 
   function setSegmentationMask(mask, labels = null, metrics = null) {
+    if (mask && state.dataset.nx > 0) {
+      const expectedLen = state.dataset.nx * state.dataset.ny * state.dataset.nz;
+      if (mask.length !== expectedLen) {
+        throw new Error(`Segmentation mask voxel count mismatch: Expected ${expectedLen} voxels (${state.dataset.nx}x${state.dataset.ny}x${state.dataset.nz}), but got ${mask.length} voxels.`);
+      }
+    }
+
     state.segmentationMask = mask;
     if (labels) state.segmentationLabels = labels;
 

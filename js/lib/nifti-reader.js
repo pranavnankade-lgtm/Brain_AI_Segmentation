@@ -20,6 +20,12 @@ window.nifti = (function() {
   const NIFTI_TYPE_INT8 = 256;
   const NIFTI_TYPE_UINT32 = 768;
 
+  function isCompressed(buffer) {
+    if (!buffer || buffer.byteLength < 2) return false;
+    const uint8 = new Uint8Array(buffer);
+    return uint8[0] === 0x1f && uint8[1] === 0x8b;
+  }
+
   function isNIFTI(buffer) {
     if (!buffer || buffer.byteLength < 348) return false;
     const view = new DataView(buffer);
@@ -77,6 +83,8 @@ window.nifti = (function() {
       littleEndian = false;
       dim0 = view.getInt16(40, false);
     }
+
+    const sizeof_hdr = view.getInt32(0, littleEndian);
 
     const dims = [];
     for (let i = 0; i <= dim0; i++) {
@@ -167,39 +175,83 @@ window.nifti = (function() {
 
     const { axcodes, orientation } = getOrientationFromAffine(affine);
 
-    return {
+    const parsedHdr = {
+      sizeof_hdr: sizeof_hdr || 348,
       littleEndian,
       dims,
+      dim: dims,
       nx: dims[1] || 1,
       ny: dims[2] || 1,
       nz: dims[3] || 1,
       nt: dims[4] || 1,
       datatype,
+      datatypeCode: datatype,
       bitsPerVoxel,
+      numBitsPerVoxel: bitsPerVoxel,
+      bitpix: bitsPerVoxel,
       pixDims: [
         parseFloat((pixDims[1] || 1.0).toFixed(3)),
         parseFloat((pixDims[2] || 1.0).toFixed(3)),
         parseFloat((pixDims[3] || 1.0).toFixed(3))
       ],
+      pixdim: [
+        parseFloat((pixDims[0] || 1.0).toFixed(3)),
+        parseFloat((pixDims[1] || 1.0).toFixed(3)),
+        parseFloat((pixDims[2] || 1.0).toFixed(3)),
+        parseFloat((pixDims[3] || 1.0).toFixed(3))
+      ],
       voxOffset: voxOffset || 352,
+      vox_offset: voxOffset || 352,
       sclSlope,
+      scl_slope: sclSlope,
       sclInter,
+      scl_inter: sclInter,
       sform_code,
       qform_code,
       affine,
       axcodes,
       orientation
     };
+
+    console.log('[NIfTI Parser] Parsed Header:', {
+      sizeof_hdr: parsedHdr.sizeof_hdr,
+      littleEndian: parsedHdr.littleEndian,
+      dim: parsedHdr.dim,
+      datatype: parsedHdr.datatype,
+      bitpix: parsedHdr.bitpix,
+      vox_offset: parsedHdr.vox_offset,
+      scl_slope: parsedHdr.scl_slope,
+      scl_inter: parsedHdr.scl_inter,
+      pixdim: parsedHdr.pixdim,
+      sform_code: parsedHdr.sform_code,
+      qform_code: parsedHdr.qform_code,
+      affine: parsedHdr.affine,
+      axcodes: parsedHdr.axcodes
+    });
+
+    return parsedHdr;
   }
 
   function readImage(header, buffer) {
-    const offset = Math.floor(header.voxOffset);
+    const offset = Math.floor(header.voxOffset || header.vox_offset || 352);
     const numVoxels = header.nx * header.ny * header.nz;
     const isLE = header.littleEndian;
+    const slope = (header.sclSlope !== undefined) ? header.sclSlope : (header.scl_slope !== undefined ? header.scl_slope : 1.0);
+    const inter = (header.sclInter !== undefined) ? header.sclInter : (header.scl_inter !== undefined ? header.scl_inter : 0.0);
+    const dt = header.datatype || header.datatypeCode || NIFTI_TYPE_FLOAT32;
+
+    // Fast zero-copy typed slice for uncompressed Float32 with identity scaling
+    if (dt === NIFTI_TYPE_FLOAT32 && isLE && slope === 1.0 && inter === 0.0 && (offset % 4 === 0)) {
+      const byteLen = numVoxels * 4;
+      if (offset + byteLen <= buffer.byteLength) {
+        return new Float32Array(buffer.slice(offset, offset + byteLen));
+      }
+    }
+
     const voxels = new Float32Array(numVoxels);
 
     let bytesPerVoxel = 1;
-    switch (header.datatype) {
+    switch (dt) {
       case NIFTI_TYPE_UINT8:
       case NIFTI_TYPE_INT8:
         bytesPerVoxel = 1; break;
@@ -221,7 +273,7 @@ window.nifti = (function() {
     const dataView = new DataView(buffer, offset, maxReadableVoxels * bytesPerVoxel);
 
     let getVal;
-    switch (header.datatype) {
+    switch (dt) {
       case NIFTI_TYPE_UINT8:
         getVal = (i) => dataView.getUint8(i); break;
       case NIFTI_TYPE_INT8:
@@ -241,9 +293,6 @@ window.nifti = (function() {
       default:
         getVal = (i) => dataView.getUint8(i);
     }
-
-    const slope = header.sclSlope;
-    const inter = header.sclInter;
 
     for (let i = 0; i < maxReadableVoxels; i++) {
       const raw = getVal(i);
@@ -286,6 +335,7 @@ window.nifti = (function() {
 
   return {
     isNIFTI,
+    isCompressed,
     readHeader,
     readImage,
     decompressIfNeeded,

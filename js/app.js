@@ -1016,6 +1016,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const { currentState, dataset, errorMessage, viewport } = state;
 
     if (currentState === window.AppState.STATES.LOADED) {
+      if (errorBanner) {
+        errorBanner.classList.add('hidden');
+      }
       if (badgeStatus) {
         badgeStatus.textContent = 'Loaded ✓';
         badgeStatus.className = 'dataset-status-pill loaded';
@@ -1077,6 +1080,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (errorBanner && errorMessageDisplay) {
         errorBanner.classList.remove('hidden');
         errorMessageDisplay.textContent = errorMessage || 'Failed to parse file.';
+        const errorTitle = document.getElementById('error-title');
+        if (errorTitle) errorTitle.textContent = 'Dataset Error';
       }
     }
   });

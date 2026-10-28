@@ -7,12 +7,57 @@ window.UploadManager = (function() {
 
   let selectedFiles = [];
 
+  /**
+   * Recursively extract File objects from DataTransfer (supports folder drag-and-drop)
+   */
+  async function getFilesFromDataTransfer(dataTransfer) {
+    const files = [];
+    const items = dataTransfer.items;
+
+    if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === 'function') {
+      const entries = [];
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i].webkitGetAsEntry();
+        if (entry) entries.push(entry);
+      }
+
+      async function readEntry(entry) {
+        if (entry.isFile) {
+          return new Promise((resolve) => {
+            entry.file((f) => {
+              files.push(f);
+              resolve();
+            }, () => resolve());
+          });
+        } else if (entry.isDirectory) {
+          const dirReader = entry.createReader();
+          const subEntries = await new Promise((resolve) => {
+            dirReader.readEntries((ents) => resolve(ents), () => resolve([]));
+          });
+          for (const sub of subEntries) {
+            await readEntry(sub);
+          }
+        }
+      }
+
+      for (const entry of entries) {
+        await readEntry(entry);
+      }
+    }
+
+    if (files.length === 0 && dataTransfer.files && dataTransfer.files.length > 0) {
+      return Array.from(dataTransfer.files);
+    }
+    return files;
+  }
+
   function initUpload(elements) {
     const { dropzone, fileInput, browseBtn, sampleBtn } = elements;
 
     if (browseBtn && fileInput) {
       browseBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        fileInput.value = '';
         fileInput.click();
       });
     }
@@ -39,9 +84,9 @@ window.UploadManager = (function() {
         }, false);
       });
 
-      dropzone.addEventListener('drop', (e) => {
-        const files = Array.from(e.dataTransfer.files);
-        if (files.length > 0) {
+      dropzone.addEventListener('drop', async (e) => {
+        const files = await getFilesFromDataTransfer(e.dataTransfer);
+        if (files && files.length > 0) {
           handleFilesChosen(files);
         }
       });
@@ -50,6 +95,7 @@ window.UploadManager = (function() {
     if (fileInput) {
       fileInput.addEventListener('change', (e) => {
         const files = Array.from(e.target.files);
+        e.target.value = ''; // Reset file input so re-selecting triggers change
         if (files.length > 0) {
           handleFilesChosen(files);
         }
@@ -58,15 +104,34 @@ window.UploadManager = (function() {
   }
 
   async function handleFilesChosen(files) {
-    selectedFiles = files;
-    const first = files[0];
-    const isMultiDicom = files.length > 1 && files.every(f => f.name.toLowerCase().endsWith('.dcm'));
-    const isMultiNifti = files.length > 1 && files.some(f => f.name.toLowerCase().includes('.nii'));
+    if (!files || files.length === 0) return;
 
-    const nameDisplay = isMultiDicom 
-      ? `${files.length} DICOM Series (${first.name} ...)`
-      : (isMultiNifti ? `BraTS Multi-Modal Series (${files.length} files)` : first.name);
-    const sizeDisplay = (files.reduce((a, f) => a + f.size, 0) / (1024 * 1024)).toFixed(2) + ' MB';
+    // Filter valid medical imaging files (.nii, .nii.gz, .dcm)
+    const validFiles = files.filter(f => {
+      const n = f.name.toLowerCase();
+      return n.endsWith('.nii') || n.endsWith('.nii.gz') || n.endsWith('.dcm');
+    });
+
+    if (validFiles.length === 0) {
+      const invalidNames = files.map(f => f.name).join(', ');
+      window.AppState.setState(window.AppState.STATES.ERROR, {
+        errorMessage: `Unsupported file format for "${invalidNames}". Please provide .nii, .nii.gz, or .dcm files.`
+      });
+      return;
+    }
+
+    selectedFiles = validFiles;
+    const first = validFiles[0];
+    const niiFiles = validFiles.filter(f => {
+      const n = f.name.toLowerCase();
+      return n.endsWith('.nii') || n.endsWith('.nii.gz');
+    });
+    const dcmFiles = validFiles.filter(f => f.name.toLowerCase().endsWith('.dcm'));
+
+    const nameDisplay = niiFiles.length > 1
+      ? `BraTS Multi-Modal Series (${niiFiles.length} files)`
+      : (dcmFiles.length > 1 ? `${dcmFiles.length} DICOM Series` : first.name);
+    const sizeDisplay = (validFiles.reduce((a, f) => a + f.size, 0) / (1024 * 1024)).toFixed(2) + ' MB';
 
     window.AppState.setState(window.AppState.STATES.LOADING, {
       fileName: nameDisplay,
@@ -74,15 +139,12 @@ window.UploadManager = (function() {
     });
 
     try {
-      const fname = first.name.toLowerCase();
-      if (isMultiNifti) {
-        await window.NiftiParser.parseBraTSSeries(files);
-      } else if (fname.endsWith('.nii') || fname.endsWith('.nii.gz')) {
-        await window.NiftiParser.parseNiftiFile(first);
-      } else if (fname.endsWith('.dcm') || isMultiDicom) {
-        await window.DicomParserModule.parseDicomFiles(files);
-      } else {
-        throw new Error('Unsupported format. Please provide .nii, .nii.gz or .dcm files.');
+      if (niiFiles.length > 1) {
+        await window.NiftiParser.parseBraTSSeries(niiFiles);
+      } else if (niiFiles.length === 1) {
+        await window.NiftiParser.parseNiftiFile(niiFiles[0]);
+      } else if (dcmFiles.length > 0) {
+        await window.DicomParserModule.parseDicomFiles(dcmFiles);
       }
 
       window.AppState.setState(window.AppState.STATES.LOADED);
