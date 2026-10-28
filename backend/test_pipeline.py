@@ -88,6 +88,30 @@ def test_losses_and_metrics():
     assert m['mean_dice'] > 0.99
 
 
+def test_sliding_window_inference():
+    import torch
+    from backend.models.unet3d import ResidualUNet3D
+    from backend.inference import SlidingWindowInferer
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = ResidualUNet3D(in_channels=4, out_channels=4, base_filters=16)
+    inferer = SlidingWindowInferer(
+        model=model,
+        patch_size=(32, 32, 32),
+        overlap=0.5,
+        device=device,
+        use_amp=(device == "cuda")
+    )
+
+    dummy = np.random.randn(4, 48, 48, 48).astype(np.float32)
+    pred_mask, probs = inferer.predict_volume(dummy, crop_to_brain=False)
+
+    assert pred_mask.shape == (48, 48, 48)
+    assert probs.shape == (4, 48, 48, 48)
+    unique_labels = set(np.unique(pred_mask))
+    assert unique_labels.issubset({0, 1, 2, 4})
+
+
 if __name__ == "__main__":
     test_synthetic_generation()
     test_label_mapping()
