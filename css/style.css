@@ -1403,7 +1403,15 @@ input, select {
   gap: 4px;
 }
 
+.ai-button-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
 .btn-run-segmentation {
+  flex: 1;
   width: 100%;
   display: flex;
   align-items: center;
@@ -1419,10 +1427,65 @@ input, select {
   transition: all 0.15s ease;
   position: relative;
   overflow: hidden;
+  border: none;
+  cursor: pointer;
 }
 
-.btn-run-segmentation:hover {
+.btn-run-segmentation:hover:not(:disabled) {
   background: linear-gradient(90deg, #1D4ED8 0%, #3B82F6 100%);
+}
+
+.btn-run-segmentation:disabled {
+  background: #334155;
+  color: #94A3B8;
+  cursor: not-allowed;
+  box-shadow: none;
+  opacity: 0.65;
+}
+
+.btn-cancel-ai {
+  padding: 8px 12px;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 5px;
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-cancel-ai:hover {
+  background: #B91C1C;
+}
+
+.clinical-disclaimer-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #F59E0B;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  padding: 2px 8px;
+  border-radius: 12px;
+  letter-spacing: 0.2px;
+  margin-left: 12px;
+  white-space: nowrap;
+}
+
+.status-disclaimer-text {
+  font-size: 10px;
+  color: #64748B;
+  font-style: italic;
+  margin: 0 10px;
+  white-space: nowrap;
+}
+
+.status-clock-label {
+  font-size: 10.5px;
+  color: var(--text-dark-muted);
+  font-weight: 500;
+  margin-right: 4px;
 }
 
 .ai-model-footnote {

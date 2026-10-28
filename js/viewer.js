@@ -190,17 +190,23 @@ window.MriViewer = (function() {
     const nx = meta.nx;
     const ny = meta.ny;
     const nz = meta.nz;
+    const dx = meta.dx || 1.0;
+    const dy = meta.dy || 1.0;
+    const dz = meta.dz || 1.0;
     const ww = state.viewport.windowWidth || 1500;
     const wl = state.viewport.windowLevel || 750;
     const minVis = wl - ww / 2;
 
-    let sliceW = 0, sliceH = 0;
+    let sliceW = 0, sliceH = 0, su = 1.0, sv = 1.0;
     if (planeType === 'axial') {
       sliceW = nx; sliceH = ny;
+      su = dx; sv = dy;
     } else if (planeType === 'sagittal') {
       sliceW = ny; sliceH = nz;
+      su = dy; sv = dz;
     } else if (planeType === 'coronal') {
       sliceW = nx; sliceH = nz;
+      su = dx; sv = dz;
     }
 
     if (sliceW === 0 || sliceH === 0) return;
@@ -252,9 +258,12 @@ window.MriViewer = (function() {
     ctx.translate(w / 2 + pan.x, h / 2 + pan.y);
     ctx.scale(zoom, zoom);
 
-    const scale = Math.min((w * 0.88) / sliceW, (h * 0.88) / sliceH);
-    const drawW = sliceW * scale;
-    const drawH = sliceH * scale;
+    // Preserve true anatomical aspect ratios using physical voxel spacing (no forced squares)
+    const mmW = sliceW * su;
+    const mmH = sliceH * sv;
+    const scale = Math.min((w * 0.88) / mmW, (h * 0.88) / mmH);
+    const drawW = mmW * scale;
+    const drawH = mmH * scale;
 
     ctx.drawImage(offCanvas, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
@@ -329,21 +338,24 @@ window.MriViewer = (function() {
     const dy = meta.dy || 1.0;
     const dz = meta.dz || 1.0;
 
-    let sliceW = 0, sliceH = 0;
-    if (planeType === 'axial') { sliceW = nx; sliceH = ny; }
-    else if (planeType === 'sagittal') { sliceW = ny; sliceH = nz; }
-    else if (planeType === 'coronal') { sliceW = nx; sliceH = nz; }
+    let sliceW = 0, sliceH = 0, su = 1.0, sv = 1.0;
+    if (planeType === 'axial') { sliceW = nx; sliceH = ny; su = dx; sv = dy; }
+    else if (planeType === 'sagittal') { sliceW = ny; sliceH = nz; su = dy; sv = dz; }
+    else if (planeType === 'coronal') { sliceW = nx; sliceH = nz; su = dx; sv = dz; }
+
+    const mmW = sliceW * su;
+    const mmH = sliceH * sv;
 
     const zoom = state.viewport.zoom[planeType] || 1.0;
     const pan = state.viewport.pan[planeType] || { x: 0, y: 0 };
-    const scale = Math.min((w * 0.88) / sliceW, (h * 0.88) / sliceH);
+    const scale = Math.min((w * 0.88) / mmW, (h * 0.88) / mmH);
 
     // Map screen mouse pos to slice image coordinates
     const centerX = w / 2 + pan.x;
     const centerY = h / 2 + pan.y;
 
-    const drawW = sliceW * scale * zoom;
-    const drawH = sliceH * scale * zoom;
+    const drawW = mmW * scale * zoom;
+    const drawH = mmH * scale * zoom;
 
     const imgX = (x - (centerX - drawW / 2)) / (drawW / sliceW);
     const imgY = (y - (centerY - drawH / 2)) / (drawH / sliceH);

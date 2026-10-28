@@ -109,7 +109,8 @@
       <header class="top-header">
         <div class="header-left">
           <h1 class="header-title" id="page-title">Brain MRI Analysis</h1>
-          <span class="header-badge" id="header-phase-badge">Phase 2: Medical Imaging Viewer</span>
+          <span class="header-badge" id="header-phase-badge">BraTS 2020 AI Workstation</span>
+          <span class="clinical-disclaimer-pill" id="clinical-disclaimer">For research and educational use only. Not for clinical diagnosis.</span>
         </div>
 
         <div class="header-right">
@@ -148,8 +149,8 @@
           </svg>
         </div>
         <div class="banner-text">
-          <span class="banner-title" id="error-title">Dataset Alert</span>
-          <span class="banner-desc" id="error-message-display">Invalid file structure.</span>
+          <span class="banner-title" id="error-title">Load Error</span>
+          <span class="banner-desc" id="error-message-display"></span>
         </div>
         <button class="banner-close" id="btn-close-error">&times;</button>
       </div>
@@ -668,13 +669,16 @@
 
                   <!-- AI SEGMENTATION ACTION -->
                   <div class="ai-segmentation-box mt-3">
-                    <button class="btn-run-segmentation" id="btn-run-ai">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                        <polygon points="6 3 20 12 6 21 6 3"/>
-                      </svg>
-                      <span>Run AI Segmentation</span>
-                    </button>
-                    <span class="ai-model-footnote" id="ai-footnote">Raidionics 3D Deep U-Net</span>
+                    <div class="ai-button-row">
+                      <button class="btn-run-segmentation" id="btn-run-ai" disabled title="Connecting to backend at http://localhost:8000...">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                          <polygon points="6 3 20 12 6 21 6 3"/>
+                        </svg>
+                        <span>Run AI Segmentation</span>
+                      </button>
+                      <button class="btn-cancel-ai hidden" id="btn-cancel-ai" title="Cancel ongoing inference">Cancel</button>
+                    </div>
+                    <span class="ai-model-footnote" id="ai-footnote">Backend offline</span>
                   </div>
                 </div>
               </div>
@@ -983,7 +987,7 @@
           <div class="status-indicator-chip">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
             <span class="status-name">AI Model:</span>
-            <span class="status-val-text" id="sb-model">Ready (Model v2.4)</span>
+            <span class="status-val-text" id="sb-model">Backend offline</span>
           </div>
 
           <div class="status-divider"></div>
@@ -993,13 +997,20 @@
             <span class="status-name">3D Engine:</span>
             <span class="status-val-text" id="sb-engine">Active (WebGL)</span>
           </div>
+
+          <div class="status-divider"></div>
+
+          <div class="status-disclaimer-text">
+            For research and educational use only. Not for clinical diagnosis.
+          </div>
         </div>
 
         <div class="status-bar-right">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
           </svg>
-          <span class="utc-clock-time" id="header-timestamp">14:12:44 UTC</span>
+          <span class="status-clock-label">Current Time:</span>
+          <span class="utc-clock-time" id="header-timestamp">--:--:-- UTC</span>
         </div>
       </footer>
 

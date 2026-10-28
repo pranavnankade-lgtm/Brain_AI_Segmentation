@@ -114,7 +114,7 @@ window.NiftiParser = (function() {
     // Check if this file corresponds to a specific BraTS modality
     const modKey = detectModalityKey(file.name);
     if (modKey) {
-      window.AppState.addModality(modKey, voxels, meta);
+      window.AppState.addModality(modKey, voxels, meta, file);
       window.AppState.setModality(modKey);
     } else {
       window.AppState.setDatasetMetadata(meta);
@@ -192,9 +192,15 @@ window.NiftiParser = (function() {
       modalitiesMap[item.key] = res.voxels;
     }
 
+    const filesMap = {};
+    if (flairFile) filesMap['flair'] = flairFile;
+    if (t1File) filesMap['t1'] = t1File;
+    if (t1ceFile) filesMap['t1ce'] = t1ceFile;
+    if (t2File) filesMap['t2'] = t2File;
+
     if (Object.keys(modalitiesMap).length > 0) {
       const activeKey = flairFile ? 'flair' : (t1ceFile ? 't1ce' : (t1File ? 't1' : 't2'));
-      window.AppState.setModalities(modalitiesMap, activeKey, primaryResult.meta);
+      window.AppState.setModalities(modalitiesMap, activeKey, primaryResult.meta, filesMap);
     }
 
     // Optional segmentation file

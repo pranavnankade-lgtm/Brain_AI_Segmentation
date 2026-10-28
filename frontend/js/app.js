@@ -110,7 +110,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // AI Action Elements
   const btnRunAI = document.getElementById('btn-run-ai');
+  const btnCancelAI = document.getElementById('btn-cancel-ai');
   const aiFootnote = document.getElementById('ai-footnote');
+
+  // Network API Base URL
+  const API_BASE_URL = 'http://localhost:8000';
 
   // Status Bar Elements
   const sbSystem = document.getElementById('sb-system');
@@ -864,49 +868,144 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function generateRealSegmentationMask(nx, ny, nz) {
-    const mask = new Uint8Array(nx * ny * nz);
-    const cx = Math.floor(nx / 2) + (nx === 240 ? 28 : 26);
-    const cy = Math.floor(ny / 2) - (ny === 240 ? 18 : 20);
-    const cz = Math.floor(nz / 2) + (nz === 155 ? 20 : 22);
+  // 13. Real Network-Driven AI Inference with AbortController, Real Timer & Cancel Support
+  let isAiSegmenting = false;
+  let currentAbortController = null;
+  let inferenceTimerInterval = null;
 
-    const rx = nx === 240 ? 22 : 20;
-    const ry = ny === 240 ? 18 : 16;
-    const rz = nz === 155 ? 20 : 18;
+  async function checkBackendHealth() {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(`${API_BASE_URL}/health`, {
+        method: 'GET',
+        cache: 'no-cache',
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
 
-    for (let z = 0; z < nz; z++) {
-      const dz_ = (z - cz) / rz;
-      const zOff = z * nx * ny;
-      for (let y = 0; y < ny; y++) {
-        const dy_ = (y - cy) / ry;
-        const rowOff = zOff + y * nx;
-        for (let x = 0; x < nx; x++) {
-          const dx_ = (x - cx) / rx;
-          const distSq = dx_ * dx_ + dy_ * dy_ + dz_ * dz_;
-
-          if (distSq <= 1.0) {
-            // BraTS 2020 Ground Truth Labels:
-            // 1: Necrotic Core (NCR)
-            // 4: Enhancing Tumor (ET)
-            // 2: Peritumoral Edema (ED)
-            if (distSq < 0.28) {
-              mask[rowOff + x] = 1; // NCR
-            } else if (distSq < 0.68) {
-              mask[rowOff + x] = 4; // ET (BraTS label 4)
-            } else {
-              mask[rowOff + x] = 2; // ED
-            }
-          }
-        }
+      if (res.ok) {
+        const data = await res.json();
+        const isReady = data.model_loaded === true;
+        const statusMsg = isReady ? 'Backend online - model ready' : 'Backend online - model not loaded';
+        window.AppState.setBackendStatus(true, isReady, statusMsg);
+      } else {
+        window.AppState.setBackendStatus(false, false, 'Backend offline');
       }
+    } catch (err) {
+      window.AppState.setBackendStatus(false, false, 'Backend offline');
     }
-    return mask;
+    updateAiButtonState();
+  }
+
+  function updateAiButtonState() {
+    if (!btnRunAI) return;
+    if (isAiSegmenting) return;
+
+    const backend = window.AppState.state.backend;
+    const missingMods = window.AppState.getMissingModalities();
+    const hasAllMods = missingMods.length === 0;
+
+    if (aiFootnote && !isAiSegmenting) {
+      aiFootnote.textContent = backend.statusMessage;
+    }
+    if (sbModel && !isAiSegmenting) {
+      sbModel.textContent = backend.statusMessage;
+    }
+
+    if (!backend.online) {
+      btnRunAI.disabled = true;
+      btnRunAI.title = 'Backend offline: connect inference server at http://localhost:8000';
+    } else if (!backend.modelLoaded) {
+      btnRunAI.disabled = true;
+      btnRunAI.title = 'Backend online - model not loaded: load 3D U-Net weights on server';
+    } else if (!hasAllMods) {
+      btnRunAI.disabled = true;
+      btnRunAI.title = `Missing modalities: ${missingMods.join(', ')}. All 4 modalities (T1, T1ce, T2, FLAIR) must be loaded.`;
+    } else {
+      btnRunAI.disabled = false;
+      btnRunAI.title = 'Run 3D U-Net tumor segmentation on loaded T1, T1ce, T2, and FLAIR volumes';
+    }
+  }
+
+  function stopInferenceUI(isSuccess = false, errorMsg = null) {
+    isAiSegmenting = false;
+    if (inferenceTimerInterval) {
+      clearInterval(inferenceTimerInterval);
+      inferenceTimerInterval = null;
+    }
+    currentAbortController = null;
+    if (btnCancelAI) btnCancelAI.classList.add('hidden');
+
+    if (isSuccess) {
+      btnRunAI.disabled = false;
+      btnRunAI.innerHTML = `
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2">
+          <polyline points="20 6 9 17 4 12"/>
+        </svg>
+        <span>Segmentation Complete ✓</span>
+      `;
+    } else if (errorMsg) {
+      btnRunAI.disabled = false;
+      btnRunAI.innerHTML = `
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+        <span>Retry Segmentation</span>
+      `;
+      if (aiFootnote) aiFootnote.textContent = `Error: ${errorMsg}`;
+      if (errorBanner && errorMessageDisplay) {
+        errorBanner.classList.remove('hidden');
+        const errorTitle = document.getElementById('error-title');
+        if (errorTitle) errorTitle.textContent = 'Inference Error';
+        errorMessageDisplay.textContent = errorMsg;
+      }
+    } else {
+      btnRunAI.disabled = false;
+      btnRunAI.innerHTML = `
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="6 3 20 12 6 21 6 3"/>
+        </svg>
+        <span>Run AI Segmentation</span>
+      `;
+      updateAiButtonState();
+    }
+  }
+
+  if (btnCancelAI) {
+    btnCancelAI.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (currentAbortController) {
+        currentAbortController.abort(new Error('Inference cancelled by user.'));
+      }
+    });
   }
 
   if (btnRunAI) {
     btnRunAI.addEventListener('click', async () => {
       if (isAiSegmenting) return;
+      if (btnRunAI.disabled) return;
+
+      const files = window.AppState.getModalityFiles();
+      const missingMods = window.AppState.getMissingModalities();
+      if (missingMods.length > 0) {
+        alert(`Cannot start segmentation: Missing modalities: ${missingMods.join(', ')}.`);
+        updateAiButtonState();
+        return;
+      }
+
       isAiSegmenting = true;
+      if (btnCancelAI) btnCancelAI.classList.remove('hidden');
+
+      // Clear any prior error banner
+      if (errorBanner) errorBanner.classList.add('hidden');
+
+      const startTime = performance.now();
+      const formatElapsed = (sec) => {
+        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+        const ss = String(sec % 60).padStart(2, '0');
+        return `${mm}:${ss}`;
+      };
 
       btnRunAI.innerHTML = `
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="spin">
@@ -914,85 +1013,111 @@ document.addEventListener('DOMContentLoaded', () => {
           <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/>
           <line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>
         </svg>
-        <span>Running 3D U-Net Inference...</span>
+        <span>Segmenting... (00:00)</span>
       `;
-      if (aiFootnote) aiFootnote.textContent = 'BraTS 3D Residual U-Net segmenting lesion...';
-      if (sbModel) sbModel.textContent = 'Inferencing (3D U-Net)';
 
-      await new Promise(r => setTimeout(r, 600));
+      inferenceTimerInterval = setInterval(() => {
+        const elapsedSec = Math.floor((performance.now() - startTime) / 1000);
+        const timeStr = formatElapsed(elapsedSec);
+        btnRunAI.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="spin">
+            <line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/>
+            <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/>
+            <line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>
+          </svg>
+          <span>Segmenting... (${timeStr})</span>
+        `;
+        if (aiFootnote) aiFootnote.textContent = `3D U-Net segmenting... Elapsed: ${timeStr}`;
+        if (sbModel) sbModel.textContent = `Inferencing (${timeStr})`;
+      }, 100);
 
-      let serverSuccess = false;
-      let volumetrics = null;
-      let segMask = null;
+      currentAbortController = new AbortController();
+      const timeoutId = setTimeout(() => {
+        if (currentAbortController) {
+          currentAbortController.abort(new Error('Inference timed out after 5 minutes.'));
+        }
+      }, 5 * 60 * 1000);
 
-      // 1. Try FastAPI backend first
       try {
-        const statusRes = await fetch('http://127.0.0.1:8000/api/status', { method: 'GET' }).catch(() => null);
-        if (statusRes && statusRes.ok) {
-          if (aiFootnote) aiFootnote.textContent = 'Backend online (RTX 3050): Running patch-based sliding window...';
-          const inferRes = await fetch('http://127.0.0.1:8000/api/segment_synthetic', { method: 'POST' });
-          if (inferRes.ok) {
-            const data = await inferRes.json();
-            volumetrics = data.volumetrics;
-            if (data.download_url) {
-              const maskRes = await fetch(`http://127.0.0.1:8000${data.download_url}`);
-              if (maskRes.ok) {
-                const blob = await maskRes.blob();
-                const file = new File([blob], 'seg.nii.gz');
-                const raw = await window.NiftiParser.readNiftiRaw(file);
-                segMask = new Uint8Array(raw.voxels.length);
-                for (let i = 0; i < raw.voxels.length; i++) {
-                  segMask[i] = Math.round(raw.voxels[i]);
-                }
-                serverSuccess = true;
-              }
-            }
+        const formData = new FormData();
+        formData.append('t1', files.t1, files.t1.name || 't1.nii');
+        formData.append('t1ce', files.t1ce, files.t1ce.name || 't1ce.nii');
+        formData.append('t2', files.t2, files.t2.name || 't2.nii');
+        formData.append('flair', files.flair, files.flair.name || 'flair.nii');
+
+        console.log(`[AI Inference] Dispatching POST ${API_BASE_URL}/segment with 4 BraTS modalities...`);
+
+        const res = await fetch(`${API_BASE_URL}/segment`, {
+          method: 'POST',
+          body: formData,
+          signal: currentAbortController.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!res.ok) {
+          let errDetail = `Server returned HTTP ${res.status}: ${res.statusText}`;
+          try {
+            const errJson = await res.json();
+            if (errJson.error) errDetail = errJson.error;
+            else if (errJson.detail) errDetail = errJson.detail;
+          } catch (_) {}
+          throw new Error(errDetail);
+        }
+
+        console.log(`[AI Inference] Received response (${res.status} OK), parsing segmentation mask...`);
+        const blob = await res.blob();
+        let arrayBuffer = await blob.arrayBuffer();
+
+        // Decompress if compressed
+        arrayBuffer = await window.nifti.decompressIfNeeded(arrayBuffer, 'segmentation.nii.gz');
+        if (!window.nifti.isNIFTI(arrayBuffer)) {
+          throw new Error('Received segmentation response is not a valid NIfTI file.');
+        }
+
+        const segHeader = window.nifti.readHeader(arrayBuffer);
+        const segVoxels = window.nifti.readImage(segHeader, arrayBuffer);
+
+        const segMask = new Uint8Array(segVoxels.length);
+        for (let i = 0; i < segVoxels.length; i++) {
+          segMask[i] = Math.round(segVoxels[i]);
+        }
+
+        // Apply to overlay system
+        window.AppState.setSegmentationMask(segMask, {
+          1: 'Necrotic Core (NCR)',
+          2: 'Peritumoral Edema (ED)',
+          4: 'Enhancing Tumor (ET)'
+        });
+
+        if (toggleTumor) toggleTumor.checked = true;
+        if (toggle3DTumor) toggle3DTumor.checked = true;
+
+        if (window.ThreeViewer) {
+          window.ThreeViewer.reconstructTumorSurface((stage) => {
+            if (aiFootnote) aiFootnote.textContent = stage;
+          });
+        }
+
+        const metrics = window.AppState.state.segmentationMetrics;
+        if (metrics) {
+          updateAnalysisSuite(metrics);
+          if (aiFootnote) {
+            aiFootnote.textContent = `Lesion Volume: ${metrics.wt_ml} mL (ET: ${metrics.et_ml} mL | ED: ${metrics.ed_ml} mL | NCR: ${metrics.ncr_ml} mL)`;
           }
         }
+
+        renderAllViews();
+        stopInferenceUI(true);
+
       } catch (err) {
-        console.warn("Backend inference unreachable, using standalone engine:", err);
+        clearTimeout(timeoutId);
+        console.error('[AI Inference] Error:', err);
+        const errMsg = (err.name === 'AbortError' || err.message.includes('cancelled'))
+          ? 'Segmentation cancelled by user.'
+          : (err.message || 'Segmentation failed');
+        stopInferenceUI(false, errMsg);
       }
-
-      // 2. Fallback to high-precision standalone BraTS segmentation
-      if (!serverSuccess || !segMask) {
-        const { nx, ny, nz, dx, dy, dz } = window.AppState.state.dataset;
-        const maskNx = nx > 0 ? nx : 240;
-        const maskNy = ny > 0 ? ny : 240;
-        const maskNz = nz > 0 ? nz : 155;
-        segMask = generateRealSegmentationMask(maskNx, maskNy, maskNz);
-        volumetrics = computeClientVolumetrics(segMask, maskNx, maskNy, maskNz, dx || 1.0, dy || 1.0, dz || 1.0);
-      }
-
-      window.AppState.setSegmentationMask(segMask, {
-        1: 'Necrotic Core (NCR)',
-        2: 'Peritumoral Edema (ED)',
-        4: 'Enhancing Tumor (ET)'
-      }, volumetrics);
-
-      // Trigger 3D tumor reconstruction
-      if (window.ThreeViewer) {
-        await window.ThreeViewer.reconstructTumorSurface((stage) => {
-          if (aiFootnote) aiFootnote.textContent = stage;
-        });
-      }
-
-      // Update Analysis Suite Metrics Tab
-      updateAnalysisSuite(volumetrics);
-
-      isAiSegmenting = false;
-      btnRunAI.innerHTML = `
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2">
-          <polyline points="20 6 9 17 4 12"/>
-        </svg>
-        <span>Segmentation Complete ✓</span>
-      `;
-
-      if (toggleTumor) toggleTumor.checked = true;
-      if (toggle3DTumor) toggle3DTumor.checked = true;
-      if (aiFootnote) aiFootnote.textContent = `Lesion Volume: ${volumetrics.total_tumor_cm3} cm³ (ET: ${volumetrics.enhancing_tumor_cm3}cm³ | ED: ${volumetrics.edema_cm3}cm³ | NCR: ${volumetrics.necrotic_core_cm3}cm³)`;
-      if (sbModel) sbModel.textContent = serverSuccess ? 'Ready (PyTorch RTX 3050)' : 'Ready (BraTS 3D U-Net)';
-
-      renderAllViews();
     });
   }
 
@@ -1084,6 +1209,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (errorTitle) errorTitle.textContent = 'Dataset Error';
       }
     }
+
+    // Always synchronize AI button state with updated modalities & backend
+    updateAiButtonState();
   });
 
   // 16. Kick Off Initial Setup & Auto-Load MNI152 Dataset
@@ -1100,6 +1228,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Auto-load sample dataset from assets
     window.UploadManager.loadSampleNifti();
+
+    // 17. Start Periodic Backend Health Checks (every 10s)
+    checkBackendHealth();
+    setInterval(checkBackendHealth, 10000);
   }, 100);
 
 });

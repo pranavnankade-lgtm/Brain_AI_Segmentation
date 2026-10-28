@@ -220,9 +220,19 @@ window.OverlayManager = (function() {
     ctx.translate(w / 2 + pan.x, h / 2 + pan.y);
     ctx.scale(zoom, zoom);
 
-    const scale = Math.min((w * 0.88) / sliceW, (h * 0.88) / sliceH);
-    const drawW = sliceW * scale;
-    const drawH = sliceH * scale;
+    const dx = meta.dx || 1.0;
+    const dy = meta.dy || 1.0;
+    const dz = meta.dz || 1.0;
+    let su = 1.0, sv = 1.0;
+    if (planeType === 'axial') { su = dx; sv = dy; }
+    else if (planeType === 'sagittal') { su = dy; sv = dz; }
+    else if (planeType === 'coronal') { su = dx; sv = dz; }
+
+    const mmW = sliceW * su;
+    const mmH = sliceH * sv;
+    const scale = Math.min((w * 0.88) / mmW, (h * 0.88) / mmH);
+    const drawW = mmW * scale;
+    const drawH = mmH * scale;
 
     ctx.drawImage(off, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();

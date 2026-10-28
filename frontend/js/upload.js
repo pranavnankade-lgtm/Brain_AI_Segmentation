@@ -106,6 +106,10 @@ window.UploadManager = (function() {
   async function handleFilesChosen(files) {
     if (!files || files.length === 0) return;
 
+    // Clear any previous error banner on new user action
+    const errorBanner = document.getElementById('error-banner');
+    if (errorBanner) errorBanner.classList.add('hidden');
+
     // Filter valid medical imaging files (.nii, .nii.gz, .dcm)
     const validFiles = files.filter(f => {
       const n = f.name.toLowerCase();

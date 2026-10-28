@@ -46,6 +46,19 @@ window.AppState = (function() {
       t2: null,
       flair: null
     },
+    // Raw File objects for AI inference upload: { t1: File, t1ce: File, t2: File, flair: File }
+    modalityFiles: {
+      t1: null,
+      t1ce: null,
+      t2: null,
+      flair: null
+    },
+    // Backend health and model readiness
+    backend: {
+      online: false,
+      modelLoaded: false,
+      statusMessage: 'Backend offline'
+    },
     currentModality: 'flair',
 
     // Real 3D AI Segmentation Mask: Uint8Array of size (nx * ny * nz)
@@ -122,7 +135,7 @@ window.AppState = (function() {
     notify();
   }
 
-  function addModality(modKey, voxels, meta = null) {
+  function addModality(modKey, voxels, meta = null, file = null) {
     const key = modKey.toLowerCase();
     const isSample = state.dataset.fileName === 'mni152.nii.gz' || !state.dataset.fileName;
 
@@ -130,6 +143,7 @@ window.AppState = (function() {
       if (isSample || !state.dataset.nx || state.dataset.nx === 0) {
         // Clear previous sample series
         state.modalities = { t1: null, t1ce: null, t2: null, flair: null };
+        state.modalityFiles = { t1: null, t1ce: null, t2: null, flair: null };
         state.segmentationMask = null;
         state.segmentationMetrics = null;
         setDatasetMetadata(meta);
@@ -142,6 +156,9 @@ window.AppState = (function() {
     }
 
     state.modalities[key] = voxels;
+    if (file) {
+      state.modalityFiles[key] = file;
+    }
     if (!state.volume || state.currentModality === key || key === 'flair') {
       state.currentModality = key;
       state.volume = voxels;
@@ -149,14 +166,50 @@ window.AppState = (function() {
     notify();
   }
 
-  function setModalities(modalitiesMap, active = 'flair', meta = null) {
+  function setModalityFile(modKey, file) {
+    const key = modKey.toLowerCase();
+    if (state.modalityFiles.hasOwnProperty(key)) {
+      state.modalityFiles[key] = file;
+      notify();
+    }
+  }
+
+  function getModalityFiles() {
+    return state.modalityFiles;
+  }
+
+  function hasAllModalities() {
+    return !!(state.modalities.t1 && state.modalities.t1ce && state.modalities.t2 && state.modalities.flair);
+  }
+
+  function getMissingModalities() {
+    const missing = [];
+    if (!state.modalities.t1 || !state.modalityFiles.t1) missing.push('T1');
+    if (!state.modalities.t1ce || !state.modalityFiles.t1ce) missing.push('T1ce');
+    if (!state.modalities.t2 || !state.modalityFiles.t2) missing.push('T2');
+    if (!state.modalities.flair || !state.modalityFiles.flair) missing.push('FLAIR');
+    return missing;
+  }
+
+  function setBackendStatus(online, modelLoaded, statusMessage) {
+    state.backend.online = online;
+    state.backend.modelLoaded = modelLoaded;
+    state.backend.statusMessage = statusMessage;
+    notify();
+  }
+
+  function setModalities(modalitiesMap, active = 'flair', meta = null, filesMap = null) {
     if (meta) {
       state.modalities = { t1: null, t1ce: null, t2: null, flair: null };
+      state.modalityFiles = { t1: null, t1ce: null, t2: null, flair: null };
       state.segmentationMask = null;
       state.segmentationMetrics = null;
       setDatasetMetadata(meta);
     }
     state.modalities = Object.assign({}, state.modalities, modalitiesMap);
+    if (filesMap) {
+      state.modalityFiles = Object.assign({}, state.modalityFiles, filesMap);
+    }
     const chosen = state.modalities[active] ? active : Object.keys(modalitiesMap)[0];
     if (chosen && state.modalities[chosen]) {
       state.currentModality = chosen;
@@ -234,6 +287,11 @@ window.AppState = (function() {
     addModality,
     setModalities,
     setModality,
+    setModalityFile,
+    getModalityFiles,
+    hasAllModalities,
+    getMissingModalities,
+    setBackendStatus,
     setSegmentationMask,
     clearSegmentation,
     resetViewport
