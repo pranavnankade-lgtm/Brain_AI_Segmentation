@@ -314,6 +314,12 @@
                       <span class="pill-tag-muted" id="tag-3d-status">Awaiting MRI</span>
                     </div>
                     <div class="card-tools">
+                      <button class="card-tool-btn" id="btn-focus-tumor" title="Focus Tumor Only (Toggle Brain Shell)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/></svg>
+                      </button>
+                      <button class="card-tool-btn" id="btn-toggle-box" title="Toggle 3D Bounding Box & Slices">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                      </button>
                       <button class="card-tool-btn" id="btn-rotate-3d" title="Toggle Auto-Rotation">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
                       </button>
@@ -323,7 +329,39 @@
                       <button class="card-tool-btn panel-expand-btn" data-action="maximize" data-panel="3d" title="Maximize 3D Viewport">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
                       </button>
+                      <button class="card-tool-btn" id="btn-fullscreen-3d" title="Full Screen 3D Mode (Press ESC to exit)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                      </button>
                     </div>
+                  </div>
+
+                  <!-- CLINICAL PRESETS TOOLBAR (6 MEDICAL DISPLAY MODES) -->
+                  <div class="threed-mode-bar" id="threed-mode-bar">
+                    <span class="mode-bar-title">DISPLAY MODE:</span>
+                    <button type="button" class="btn-clinical-mode active" data-mode="tumor" title="Clean Brain &amp; Tumor View (Standard Oncology View)">
+                      <span class="mode-icon">🧠</span>
+                      <span>Brain &amp; Tumor</span>
+                    </button>
+                    <button type="button" class="btn-clinical-mode" data-mode="nerves" title="Neural White Matter Tractography (DTI Nerves &amp; Functional Pathways)">
+                      <span class="mode-icon">⚡</span>
+                      <span>Nerves (DTI)</span>
+                    </button>
+                    <button type="button" class="btn-clinical-mode" data-mode="ventricles" title="Deep Ventricular System &amp; CSF Fluid Cavities">
+                      <span class="mode-icon">💧</span>
+                      <span>Ventricles &amp; CSF</span>
+                    </button>
+                    <button type="button" class="btn-clinical-mode" data-mode="surgical" title="Pre-Op Craniotomy Planning: 5mm Resection Margin &amp; Proximity Check">
+                      <span class="mode-icon">🎯</span>
+                      <span>Surgical Planning</span>
+                    </button>
+                    <button type="button" class="btn-clinical-mode" data-mode="mpr" title="3D Orthogonal Multi-Planar Slice Planes (Axial, Sagittal, Coronal)">
+                      <span class="mode-icon">📐</span>
+                      <span>3D Slices (MPR)</span>
+                    </button>
+                    <button type="button" class="btn-clinical-mode" data-mode="composite" title="Comprehensive Anatomical Overlay (All Layers Combined)">
+                      <span class="mode-icon">🌐</span>
+                      <span>Composite (All)</span>
+                    </button>
                   </div>
 
                   <div class="viewport-screen-3d" id="screen-3d">
@@ -335,7 +373,28 @@
                     </div>
 
                     <div class="threed-hud-overlay">
-                      <div class="threed-hud-badge">Interactive 3D | WebGL</div>
+                      <div class="threed-hud-top-row">
+                        <div class="threed-hud-badge" id="threed-active-mode-badge">Mode: Brain &amp; Tumor</div>
+                        <div class="threed-orient-pills" id="threed-orient-pills">
+                          <button type="button" class="btn-orient-pill btn-quick-view" data-angle="anterior" title="Anterior View (Front)">A</button>
+                          <button type="button" class="btn-orient-pill btn-quick-view" data-angle="posterior" title="Posterior View (Back)">P</button>
+                          <button type="button" class="btn-orient-pill btn-quick-view" data-angle="left" title="Left Lateral View">L</button>
+                          <button type="button" class="btn-orient-pill btn-quick-view" data-angle="right" title="Right Lateral View">R</button>
+                          <button type="button" class="btn-orient-pill btn-quick-view" data-angle="superior" title="Superior View (Top / Axial)">S</button>
+                          <button type="button" class="btn-orient-pill btn-quick-view" data-angle="inferior" title="Inferior View (Skull Base)">I</button>
+                          <button type="button" class="btn-orient-pill btn-quick-view active" data-angle="isometric" title="Isometric 3D Perspective">ISO</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- FLOATING IN-VIEWPORT QUICK-LAYER TOGGLE PILLS -->
+                    <div class="threed-floating-layer-bar" id="threed-floating-layer-bar">
+                      <button type="button" class="floating-layer-pill active" data-layer="brain" title="Toggle Brain Parenchyma Shell">🧠 Brain</button>
+                      <button type="button" class="floating-layer-pill active" data-layer="tumor" title="Toggle Tumor Lesion">🟡 Tumor</button>
+                      <button type="button" class="floating-layer-pill" data-layer="tracts" title="Toggle White Matter Nerve Tracts (DTI)">⚡ Nerves</button>
+                      <button type="button" class="floating-layer-pill" data-layer="ventricles" title="Toggle Ventricular CSF Cavities">💧 Ventricles</button>
+                      <button type="button" class="floating-layer-pill" data-layer="margin" title="Toggle 5mm Resection Safety Margin">🎯 5mm Margin</button>
+                      <button type="button" class="floating-layer-pill" data-layer="slices" title="Toggle 3D Multi-Planar Slice Planes">📐 Slices</button>
                     </div>
 
                     <div class="hud-bracket bracket-tl"></div>
@@ -347,9 +406,8 @@
 
               </div>
 
-              <!-- BOTTOM UPLOAD BAR (EXACTLY MATCHING IMAGE 1) -->
-              <div class="bottom-upload-card" id="upload-panel" style="cursor: pointer;" title="Click to browse or drag and drop MRI slices / volumes">
-                <input type="file" id="file-input" accept=".dcm,.DCM,.nii,.nii.gz,.gz,.ima,.IMA,.png,.jpg,.jpeg,.bmp,.webp,*" multiple style="position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none;">
+              <!-- BOTTOM UPLOAD BAR (CLEAN ORIGINAL FULL SPACE) -->
+              <div class="bottom-upload-card" id="upload-panel" title="Click to browse or drag and drop MRI slices / volumes">
                 
                 <div class="upload-left-content">
                   <div class="cloud-upload-icon">
@@ -361,11 +419,25 @@
                   </div>
                   <div class="upload-text-group">
                     <h3 class="upload-heading">Upload Brain MRI</h3>
-                    <p class="upload-subheading">Drag and drop patient MRI slices (PNG/JPG), DICOM series, or NIfTI volumes here</p>
+                    <p class="upload-subheading">Select multiple files (Hold Ctrl/Shift to pick all 5), Choose Folder, or drag & drop</p>
                   </div>
-                  <button class="btn-browse-cyber" id="btn-browse-files">Browse Files</button>
-                  <button class="btn-sample-load" id="btn-load-sample" title="Load High-Res Anatomical MRI Sample">Load MNI152</button>
-                  <button class="btn-sample-load active" id="btn-load-brats-sample" title="Load Multi-Modal BraTS 2020 Dataset (T1, T1ce, T2, FLAIR + Segmentation)">Load BraTS 2020 Case</button>
+                  <label class="btn-browse-cyber" id="btn-browse-files" title="Hold Ctrl or Shift to select multiple MRI files at once" style="cursor: pointer; position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; user-select: none;">
+                    <span>Select Files (Hold Ctrl)</span>
+                    <input type="file" id="file-input" accept=".nii,.nii.gz,.dcm,.ima,.png,.jpg,.jpeg,.bmp,.webp" multiple style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 20; margin: 0; padding: 0;">
+                  </label>
+                  <label class="btn-browse-cyber" id="btn-browse-folder" title="Select the folder to load all 5 BraTS scans or MRI slices at once" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-color: #34d399; cursor: pointer; position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; user-select: none;">
+                    <span>Choose Folder</span>
+                    <input type="file" id="folder-input" webkitdirectory directory multiple style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 20; margin: 0; padding: 0;">
+                  </label>
+                  <button type="button" class="btn-sample-load active" id="btn-load-patient001" title="Instantly load the 5 BraTS20_Training_001 files from your workspace folder" style="background: rgba(59, 130, 246, 0.25); border-color: #3b82f6; color: #60a5fa; font-weight: 600;">Load Patient 001 (5 Files)</button>
+                  <button type="button" class="btn-sample-load" id="btn-view-files-modal" title="View all selected files & modalities in floating window" style="background: rgba(14, 165, 233, 0.15); border-color: #0ea5e9; color: #0284c7; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+                    </svg>
+                    <span>View Files (<strong id="btn-view-files-count">0</strong>)</span>
+                  </button>
+                  <button type="button" class="btn-sample-load" id="btn-load-sample" title="Load High-Res Anatomical MRI Sample">Load MNI152</button>
+                  <button type="button" class="btn-sample-load" id="btn-load-brats-sample" title="Load Multi-Modal BraTS 2020 Dataset (T1, T1ce, T2, FLAIR + Segmentation)">Load BraTS Demo</button>
                 </div>
 
                 <div class="upload-right-formats">
@@ -588,11 +660,11 @@
                 <div class="control-card-body">
                   <!-- 3D LAYERS SECTION -->
                   <div class="control-sub-section">
-                    <span class="section-micro-label">3D Surfaces</span>
+                    <span class="section-micro-label">3D Anatomical Structures</span>
                     
                     <div class="layer-toggle-row">
                       <div class="layer-title-left">
-                        <span>Brain Surface</span>
+                        <span>Brain Parenchyma</span>
                       </div>
                       <label class="cyber-switch">
                         <input type="checkbox" id="toggle-3d-brain" checked>
@@ -602,10 +674,40 @@
 
                     <div class="layer-toggle-row">
                       <div class="layer-title-left">
-                        <span>Tumor Surface</span>
+                        <span>Tumor Lesion</span>
                       </div>
                       <label class="cyber-switch">
                         <input type="checkbox" id="toggle-3d-tumor" checked>
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div class="layer-toggle-row">
+                      <div class="layer-title-left">
+                        <span style="color:#38bdf8;">Neural Tracts (DTI)</span>
+                      </div>
+                      <label class="cyber-switch">
+                        <input type="checkbox" id="toggle-3d-tracts" checked>
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div class="layer-toggle-row">
+                      <div class="layer-title-left">
+                        <span style="color:#06b6d4;">Ventricles (CSF Fluid)</span>
+                      </div>
+                      <label class="cyber-switch">
+                        <input type="checkbox" id="toggle-3d-ventricles" checked>
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div class="layer-toggle-row">
+                      <div class="layer-title-left">
+                        <span style="color:#f59e0b;">Surgical Margin (5mm)</span>
+                      </div>
+                      <label class="cyber-switch">
+                        <input type="checkbox" id="toggle-3d-margin">
                         <span class="switch-slider"></span>
                       </label>
                     </div>
@@ -624,6 +726,12 @@
                       <span class="dynamic-val-badge" id="badge-tumor-opacity">95%</span>
                     </div>
                     <input type="range" class="control-range-input" id="slider-tumor-opacity" min="10" max="100" value="95">
+
+                    <div class="section-label-with-val mt-2">
+                      <span class="section-micro-label">Nerve Tract Density</span>
+                      <span class="dynamic-val-badge" id="badge-tracts-opacity">85%</span>
+                    </div>
+                    <input type="range" class="control-range-input" id="slider-tracts-opacity" min="10" max="100" value="85">
 
                     <!-- Multiclass Components Checklist -->
                     <div class="tumor-components-box mt-2" id="tumor-components-box">
@@ -684,8 +792,19 @@
                       <span class="kv-val" id="info-format">&mdash;</span>
                     </div>
                     <div class="info-kv-row">
-                      <span class="kv-key">File Name</span>
+                      <span class="kv-key">Active Series</span>
                       <span class="kv-val" id="info-filename">&mdash;</span>
+                    </div>
+                  </div>
+
+                  <!-- SELECTED FILES BREAKDOWN LIST -->
+                  <div class="sidebar-files-container mt-2" id="sidebar-files-container">
+                    <div class="sidebar-files-title-row">
+                      <span class="section-micro-label">Loaded Series Files (<span id="sidebar-files-count">0</span>)</span>
+                      <span class="sidebar-files-hint">Click file to view sequence</span>
+                    </div>
+                    <div class="sidebar-files-list" id="sidebar-files-list">
+                      <div class="sidebar-no-files">No files loaded yet</div>
                     </div>
                   </div>
 
@@ -1162,6 +1281,46 @@
         <div class="hotkey-row"><kbd>Double Click</kbd> <span>Maximize / Restore 4-panel view</span></div>
         <div class="hotkey-row"><kbd>W</kbd> <span>Adjust Window Level</span></div>
         <div class="hotkey-row"><kbd>R</kbd> <span>Reset all viewport transformations</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING MODAL FOR SELECTED FILES & MODALITIES -->
+  <div class="cyber-modal hidden" id="files-floating-modal">
+    <div class="modal-backdrop" id="files-modal-backdrop"></div>
+    <div class="modal-card files-modal-card">
+      <div class="modal-header">
+        <div class="files-modal-title-group">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+          </svg>
+          <div class="files-modal-titles">
+            <h3>Active Series Files & Modalities</h3>
+            <span class="files-modal-sub" id="files-modal-summary">0 Files Loaded</span>
+          </div>
+        </div>
+        <button class="modal-close" id="btn-close-files-modal">&times;</button>
+      </div>
+      
+      <div class="modal-body files-modal-body">
+        <div class="floating-files-hint">Click any scan to immediately switch view, or click mask to toggle 3D lesion</div>
+        <div class="floating-files-list" id="floating-files-list">
+          <div class="sidebar-no-files">No files loaded yet</div>
+        </div>
+      </div>
+
+      <div class="modal-footer files-modal-footer">
+        <div style="display: flex; gap: 8px;">
+          <label class="btn-modal-action" id="btn-modal-add-files" style="cursor: pointer; position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; user-select: none;">
+            <span>+ Select Files</span>
+            <input type="file" id="modal-file-input" accept=".nii,.nii.gz,.dcm,.ima,.png,.jpg,.jpeg,.bmp,.webp" multiple style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 20; margin: 0; padding: 0;">
+          </label>
+          <button class="btn-modal-action btn-modal-clear" id="btn-modal-clear-files">Clear All</button>
+        </div>
+        <button class="btn-modal-primary" id="btn-modal-done">Done</button>
       </div>
     </div>
   </div>

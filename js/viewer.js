@@ -205,8 +205,13 @@ window.MriViewer = (function() {
     const dx = meta.dx || 1.0;
     const dy = meta.dy || 1.0;
     const dz = meta.dz || 1.0;
-    const ww = state.viewport.windowWidth || 1500;
-    const wl = state.viewport.windowLevel || 750;
+    let ww = state.viewport.windowWidth;
+    let wl = state.viewport.windowLevel;
+    if (!ww || !wl || (meta.maxVoxel <= 255 && wl > 255)) {
+      const range = Math.max(1, meta.maxVoxel - meta.minVoxel);
+      ww = meta.maxVoxel <= 255 ? Math.max(20, Math.round(range * 1.0)) : Math.round(range * 0.75);
+      wl = meta.maxVoxel <= 255 ? Math.round(meta.minVoxel + range * 0.45) : Math.round(meta.minVoxel + range * 0.35);
+    }
     const minVis = wl - ww / 2;
 
     let sliceW = 0, sliceH = 0, su = 1.0, sv = 1.0;

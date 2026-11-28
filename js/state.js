@@ -53,6 +53,8 @@ window.AppState = (function() {
       t2: null,
       flair: null
     },
+    // Selected / Loaded files list for full UI visibility: [{ name, size, formattedSize, modality, role, isMask, isActive }]
+    loadedFiles: [],
     // Backend health and model readiness
     backend: {
       online: false,
@@ -124,8 +126,13 @@ window.AppState = (function() {
 
     // Auto-compute Window Width (WW) and Window Level (WL) from voxel intensity distribution
     const range = Math.max(1, meta.maxVoxel - meta.minVoxel);
-    state.viewport.windowWidth = Math.round(range * 0.8);
-    state.viewport.windowLevel = Math.round(meta.minVoxel + range * 0.4);
+    if (meta.maxVoxel <= 255) {
+      state.viewport.windowWidth = Math.max(20, Math.round(range * 1.0));
+      state.viewport.windowLevel = Math.round(meta.minVoxel + range * 0.45);
+    } else {
+      state.viewport.windowWidth = Math.round(range * 0.75);
+      state.viewport.windowLevel = Math.round(meta.minVoxel + range * 0.35);
+    }
 
     notify();
   }
@@ -141,21 +148,25 @@ window.AppState = (function() {
 
   function addModality(modKey, voxels, meta = null, file = null) {
     const key = modKey.toLowerCase();
-    const isSample = state.dataset.fileName === 'mni152.nii.gz' || !state.dataset.fileName;
+    const isSample = !state.dataset.fileName || 
+                     state.dataset.fileName.toLowerCase().includes('mni152') ||
+                     state.dataset.fileName.toLowerCase().includes('sample') ||
+                     state.dataset.fileName.toLowerCase().includes('demo');
 
     if (meta) {
-      if (isSample || !state.dataset.nx || state.dataset.nx === 0) {
-        // Clear previous sample series
+      const isDimensionChange = state.dataset.nx > 0 && (
+        state.dataset.nx !== meta.nx || 
+        state.dataset.ny !== meta.ny || 
+        state.dataset.nz !== meta.nz
+      );
+
+      // If previous was a sample OR dimensions don't match, this is a new patient/volume: adopt new scan
+      if (isSample || !state.dataset.nx || state.dataset.nx === 0 || isDimensionChange) {
         state.modalities = { t1: null, t1ce: null, t2: null, flair: null };
         state.modalityFiles = { t1: null, t1ce: null, t2: null, flair: null };
         state.segmentationMask = null;
         state.segmentationMetrics = null;
         setDatasetMetadata(meta);
-      } else {
-        // Validate dimensions match existing dataset
-        if (state.dataset.nx !== meta.nx || state.dataset.ny !== meta.ny || state.dataset.nz !== meta.nz) {
-          throw new Error(`Dimension mismatch in "${meta.fileName || key}": Expected ${state.dataset.nx}x${state.dataset.ny}x${state.dataset.nz}, but got ${meta.nx}x${meta.ny}x${meta.nz}.`);
-        }
       }
     }
 
@@ -163,10 +174,8 @@ window.AppState = (function() {
     if (file) {
       state.modalityFiles[key] = file;
     }
-    if (!state.volume || state.currentModality === key || key === 'flair') {
-      state.currentModality = key;
-      state.volume = voxels;
-    }
+    state.currentModality = key;
+    state.volume = voxels;
     notify();
   }
 
@@ -231,6 +240,48 @@ window.AppState = (function() {
       state.currentModality = chosen;
       state.volume = state.modalities[chosen];
     }
+    // Sync active state in loadedFiles
+    if (state.loadedFiles && state.loadedFiles.length > 0) {
+      state.loadedFiles.forEach(f => {
+        if (!f.isMask && f.modality) {
+          f.isActive = (f.modality === state.currentModality);
+        }
+      });
+    }
+    notify();
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  }
+
+  function setLoadedFiles(filesList) {
+    state.loadedFiles = (filesList || []).map(f => {
+      const mod = f.modality ? f.modality.toLowerCase() : 'other';
+      const isMask = !!f.isMask || mod === 'seg';
+      return {
+        name: f.name || 'MRI File',
+        size: f.size || 0,
+        formattedSize: f.formattedSize || formatBytes(f.size || 0),
+        modality: mod,
+        role: f.role || (isMask ? 'Segmentation Mask' : mod.toUpperCase()),
+        isMask: isMask,
+        isActive: isMask ? false : (mod === state.currentModality)
+      };
+    });
+    notify();
+  }
+
+  function getLoadedFiles() {
+    return state.loadedFiles;
+  }
+
+  function clearLoadedFiles() {
+    state.loadedFiles = [];
     notify();
   }
 
@@ -239,6 +290,13 @@ window.AppState = (function() {
     if (state.modalities[key]) {
       state.currentModality = key;
       state.volume = state.modalities[key];
+      if (state.loadedFiles && state.loadedFiles.length > 0) {
+        state.loadedFiles.forEach(f => {
+          if (!f.isMask && f.modality) {
+            f.isActive = (f.modality === key);
+          }
+        });
+      }
       notify();
       return true;
     }
@@ -310,6 +368,10 @@ window.AppState = (function() {
     setBackendStatus,
     setSegmentationMask,
     clearSegmentation,
-    resetViewport
+    resetViewport,
+    setLoadedFiles,
+    getLoadedFiles,
+    clearLoadedFiles,
+    formatBytes
   };
 })();

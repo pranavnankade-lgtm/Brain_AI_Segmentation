@@ -52,26 +52,105 @@ window.UploadManager = (function() {
   }
 
   function initUpload(elements) {
-    const { dropzone, fileInput, browseBtn, sampleBtn } = elements;
+    const { dropzone, fileInput, folderInput, browseBtn, browseFolderBtn, sampleBtn, patient001Btn } = elements;
+
+    // Direct click handler to reset value so selecting the same file triggers change reliably
+    if (fileInput) {
+      fileInput.addEventListener('click', (e) => {
+        e.target.value = '';
+      });
+      fileInput.addEventListener('change', async (e) => {
+        const fileList = e.target.files;
+        if (fileList && fileList.length > 0) {
+          const arr = Array.from(fileList);
+          e.target.value = '';
+          await handleFilesChosen(arr);
+        }
+      });
+    }
+
+    if (folderInput) {
+      folderInput.addEventListener('click', (e) => {
+        e.target.value = '';
+      });
+      folderInput.addEventListener('change', async (e) => {
+        const fileList = e.target.files;
+        if (fileList && fileList.length > 0) {
+          const arr = Array.from(fileList);
+          e.target.value = '';
+          await handleFilesChosen(arr);
+        }
+      });
+    }
+
+    // Modal "+ Select Files" input hookup
+    const modalFileInput = document.getElementById('modal-file-input');
+    if (modalFileInput) {
+      modalFileInput.addEventListener('click', (e) => {
+        e.target.value = '';
+      });
+      modalFileInput.addEventListener('change', async (e) => {
+        const fileList = e.target.files;
+        if (fileList && fileList.length > 0) {
+          const arr = Array.from(fileList);
+          e.target.value = '';
+          await handleFilesChosen(arr);
+        }
+      });
+    }
 
     if (browseBtn && fileInput) {
       browseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (e.target !== fileInput) {
+          fileInput.value = null;
+          fileInput.click();
+        }
+      });
+    }
+
+    if (browseFolderBtn && folderInput) {
+      browseFolderBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (e.target !== folderInput) {
+          folderInput.value = null;
+          folderInput.click();
+        }
+      });
+    }
+
+    if (patient001Btn) {
+      patient001Btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        fileInput.value = '';
-        fileInput.click();
+        loadLocalPatient001();
+      });
+    }
+
+    if (sampleBtn) {
+      sampleBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        loadSampleNifti();
+      });
+    }
+
+    const bratsSampleBtn = document.getElementById('btn-load-brats-sample');
+    if (bratsSampleBtn) {
+      bratsSampleBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        loadLocalPatient001();
       });
     }
 
     if (dropzone && fileInput) {
-      // Click anywhere on upload card to trigger file browser, unless clicking sample buttons or browseBtn
+      // Click anywhere on empty card to trigger file browser, but ignore any button or interactive element
       dropzone.addEventListener('click', (e) => {
-        if (e.target.closest('#btn-browse-files') || 
-            e.target.closest('#btn-load-sample') || 
-            e.target.closest('#btn-load-brats-sample')) {
+        if (e.target.closest('label') || e.target.closest('button') || e.target.closest('.btn-browse-cyber') || e.target.closest('.btn-sample-load') || e.target.closest('input')) {
           return;
         }
-        fileInput.value = '';
+        fileInput.value = null;
         fileInput.click();
       });
 
@@ -92,16 +171,6 @@ window.UploadManager = (function() {
       dropzone.addEventListener('drop', async (e) => {
         const files = await getFilesFromDataTransfer(e.dataTransfer);
         if (files && files.length > 0) {
-          handleFilesChosen(files);
-        }
-      });
-    }
-
-    if (fileInput) {
-      fileInput.addEventListener('change', (e) => {
-        const files = Array.from(e.target.files);
-        e.target.value = ''; // Reset file input so re-selecting triggers change
-        if (files.length > 0) {
           handleFilesChosen(files);
         }
       });
@@ -219,6 +288,16 @@ window.UploadManager = (function() {
       niftiFile ? { flair: niftiFile } : { flair: sorted[0] }
     );
 
+    // Register 2D slice stack in loaded files
+    const sliceItems = sorted.map((f, idx) => ({
+      name: f.name,
+      size: f.size,
+      modality: 'slice',
+      role: `2D Slice ${idx + 1} / ${sorted.length}`,
+      isMask: false
+    }));
+    window.AppState.setLoadedFiles(sliceItems);
+
     return meta;
   }
 
@@ -241,14 +320,25 @@ window.UploadManager = (function() {
 
     const isDcm = (name) => {
       const n = name.toLowerCase();
-      return n.endsWith('.dcm') || n.endsWith('.ima') || (!n.includes('.') && !isImg(n));
+      return n.endsWith('.dcm') || n.endsWith('.ima');
     };
 
     const niiFiles = files.filter(f => isNii(f.name));
     const imgFiles = files.filter(f => isImg(f.name));
-    const dcmFiles = files.filter(f => isDcm(f.name) && !isNii(f.name) && !isImg(f.name));
+    const dcmFiles = files.filter(f => isDcm(f.name));
 
-    const validFiles = niiFiles.concat(imgFiles).concat(dcmFiles);
+    // Intelligently prioritize by medical imaging format present in the chosen files/folder
+    let validFiles = [];
+    if (niiFiles.length > 0) {
+      validFiles = niiFiles;
+    } else if (imgFiles.length > 0) {
+      validFiles = imgFiles;
+    } else if (dcmFiles.length > 0) {
+      validFiles = dcmFiles;
+    } else {
+      // Possible extensionless DICOM files (skip hidden and small files)
+      validFiles = files.filter(f => !f.name.startsWith('.') && f.size > 132);
+    }
 
     if (validFiles.length === 0) {
       const invalidNames = files.map(f => f.name).slice(0, 3).join(', ');
@@ -262,11 +352,11 @@ window.UploadManager = (function() {
     const first = validFiles[0];
 
     let nameDisplay = first.name;
-    if (imgFiles.length > 0) {
+    if (imgFiles.length > 0 && niiFiles.length === 0) {
       nameDisplay = imgFiles.length > 1 ? `${imgFiles.length} Patient MRI Slices` : imgFiles[0].name;
     } else if (niiFiles.length > 1) {
       nameDisplay = `BraTS Multi-Modal Series (${niiFiles.length} files)`;
-    } else if (dcmFiles.length > 1) {
+    } else if (dcmFiles.length > 1 && niiFiles.length === 0) {
       nameDisplay = `${dcmFiles.length} DICOM Series`;
     }
 
@@ -278,14 +368,14 @@ window.UploadManager = (function() {
     });
 
     try {
-      if (imgFiles.length > 0) {
-        await parseImageSlices(imgFiles);
-      } else if (niiFiles.length > 1) {
+      if (niiFiles.length > 1) {
         await window.NiftiParser.parseBraTSSeries(niiFiles);
       } else if (niiFiles.length === 1) {
         await window.NiftiParser.parseNiftiFile(niiFiles[0]);
-      } else if (dcmFiles.length > 0) {
-        await window.DicomParserModule.parseDicomFiles(dcmFiles);
+      } else if (imgFiles.length > 0) {
+        await parseImageSlices(imgFiles);
+      } else if (validFiles.length > 0) {
+        await window.DicomParserModule.parseDicomFiles(validFiles);
       }
 
       window.AppState.setState(window.AppState.STATES.LOADED);
@@ -294,6 +384,11 @@ window.UploadManager = (function() {
       window.AppState.setState(window.AppState.STATES.ERROR, {
         errorMessage: err.message || 'Failed to read dataset file.'
       });
+    } finally {
+      if (fileInput) fileInput.value = '';
+      if (folderInput) folderInput.value = '';
+      const modalInp = document.getElementById('modal-file-input');
+      if (modalInp) modalInp.value = '';
     }
   }
 
@@ -304,30 +399,143 @@ window.UploadManager = (function() {
     });
 
     try {
-      let response = await fetch('assets/mni152.nii.gz').catch(() => null);
-      if (!response || !response.ok) {
-        response = await fetch('frontend/assets/mni152.nii.gz').catch(() => null);
+      const candidateUrls = [
+        'assets/mni152.nii.gz',
+        '/assets/mni152.nii.gz',
+        './assets/mni152.nii.gz',
+        'http://localhost:8000/assets/mni152.nii.gz',
+        'http://127.0.0.1:8000/assets/mni152.nii.gz',
+        'frontend/assets/mni152.nii.gz'
+      ];
+      let response = null;
+      for (const url of candidateUrls) {
+        try {
+          const res = await fetch(url);
+          if (res && res.ok) {
+            response = res;
+            break;
+          }
+        } catch (_) {}
       }
+
       if (!response || !response.ok) {
-        response = await fetch('./assets/mni152.nii.gz').catch(() => null);
+        console.warn('MNI152 sample fetch unreachable, falling back to local Patient 001 files...');
+        return await loadLocalPatient001();
       }
-      if (!response || !response.ok) {
-        throw new Error('Sample MNI152 file not found on server.');
-      }
+
       const blob = await response.blob();
       const file = new File([blob], 'mni152.nii.gz', { type: 'application/gzip' });
       await window.NiftiParser.parseNiftiFile(file);
+      window.AppState.setLoadedFiles([{
+        name: 'mni152.nii.gz',
+        size: file.size || 4330000,
+        formattedSize: '4.13 MB',
+        modality: 'flair',
+        role: 'MNI152 Anatomical Reference',
+        isMask: false,
+        isActive: true
+      }]);
       window.AppState.setState(window.AppState.STATES.LOADED);
     } catch (err) {
-      console.warn('Sample load fallback:', err);
-      // If fetch fails in file:// protocol, update state to demo mode
-      window.AppState.setState(window.AppState.STATES.LOADED);
+      console.warn('Sample load error, trying local Patient 001 fallback:', err);
+      try {
+        await loadLocalPatient001();
+      } catch (p001Err) {
+        console.error('All remote/local files failed, activating synthetic baseline volume:', p001Err);
+        synthesizeBaselineVolume();
+      }
+    }
+  }
+
+  function synthesizeBaselineVolume() {
+    const nx = 207, ny = 256, nz = 215;
+    const syn = window.MriViewer ? window.MriViewer.initSyntheticBrain(nx, ny, nz) : null;
+    const voxels = syn ? syn.voxels : new Float32Array(nx * ny * nz);
+    const meta = {
+      fileName: 'mni152.nii.gz (Standalone Anatomical)',
+      fileSize: '4.13 MB',
+      fileType: 'Compressed NIfTI (.nii.gz)',
+      nx, ny, nz,
+      dx: 1.0, dy: 1.0, dz: 1.0,
+      datatype: 'Float32 (Synthetic)',
+      minVoxel: 0,
+      maxVoxel: 255,
+      axcodes: ['R', 'A', 'S']
+    };
+    window.AppState.setDatasetMetadata(meta);
+    window.AppState.setVolumeData(voxels);
+    window.AppState.setLoadedFiles([{
+      name: 'mni152.nii.gz (Standalone Anatomical)',
+      size: 4330000,
+      formattedSize: '4.13 MB',
+      modality: 'flair',
+      role: 'MNI152 Anatomical Reference',
+      isMask: false,
+      isActive: true
+    }]);
+    window.AppState.setState(window.AppState.STATES.LOADED);
+  }
+
+  async function loadLocalPatient001() {
+    // Clear previous error banner
+    const errorBanner = document.getElementById('error-banner');
+    if (errorBanner) errorBanner.classList.add('hidden');
+
+    window.AppState.setState(window.AppState.STATES.LOADING, {
+      fileName: 'BraTS20_Training_001 (5 Modalities + Seg)',
+      fileSize: '80.5 MB'
+    });
+
+    try {
+      const fileNames = [
+        'BraTS20_Training_001_flair.nii',
+        'BraTS20_Training_001_t1.nii',
+        'BraTS20_Training_001_t1ce.nii',
+        'BraTS20_Training_001_t2.nii',
+        'BraTS20_Training_001_seg.nii'
+      ];
+
+      const loadedFiles = [];
+      for (const fname of fileNames) {
+        const candidateUrls = [
+          `/api/local-files/${fname}`,
+          `http://localhost:8000/api/local-files/${fname}`,
+          `http://127.0.0.1:8000/api/local-files/${fname}`,
+          `./${fname}`,
+          `/${fname}`
+        ];
+
+        let blob = null;
+        for (const url of candidateUrls) {
+          try {
+            const resp = await fetch(url);
+            if (resp && resp.ok) {
+              blob = await resp.blob();
+              break;
+            }
+          } catch (_) {}
+        }
+
+        if (!blob) {
+          throw new Error(`Could not find ${fname}. Ensure FastAPI (http://localhost:8000) or Live Server is running.`);
+        }
+        loadedFiles.push(new File([blob], fname, { type: 'application/octet-stream' }));
+      }
+
+      await handleFilesChosen(loadedFiles);
+    } catch (err) {
+      console.error('Failed to load local Patient 001:', err);
+      window.AppState.setState(window.AppState.STATES.ERROR, {
+        errorMessage: 'Could not load local patient files: ' + err.message
+      });
     }
   }
 
   return {
     initUpload,
     loadSampleNifti,
+    loadLocalPatient001,
+    handleFilesChosen,
     getSelectedFiles: () => selectedFiles
   };
 })();

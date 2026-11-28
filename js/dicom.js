@@ -91,6 +91,15 @@ window.DicomParserModule = (function() {
       niftiFile ? { flair: niftiFile } : null
     );
 
+    const dicomItems = fileList.map((f, idx) => ({
+      name: f.name,
+      size: f.size,
+      modality: 'dicom',
+      role: `DICOM Slice ${idx + 1} / ${fileList.length}`,
+      isMask: false
+    }));
+    window.AppState.setLoadedFiles(dicomItems);
+
     return meta;
   }
 

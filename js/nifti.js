@@ -94,10 +94,13 @@ window.NiftiParser = (function() {
     // If file is a segmentation mask
     if (isSegmentationFile(file.name)) {
       const cur = window.AppState.state.dataset;
-      if (!cur.nx || cur.nx === 0 || cur.fileName === 'mni152.nii.gz') {
+      const isCurSample = !cur.fileName || 
+                          cur.fileName.toLowerCase().includes('mni152') || 
+                          cur.fileName.toLowerCase().includes('sample') || 
+                          cur.fileName.toLowerCase().includes('demo');
+
+      if (!cur.nx || cur.nx === 0 || isCurSample || meta.nx !== cur.nx || meta.ny !== cur.ny || meta.nz !== cur.nz) {
         window.AppState.setDatasetMetadata(meta);
-      } else if (meta.nx !== cur.nx || meta.ny !== cur.ny || meta.nz !== cur.nz) {
-        throw new Error(`Dimension mismatch in segmentation file "${file.name}": Expected ${cur.nx}x${cur.ny}x${cur.nz}, but got ${meta.nx}x${meta.ny}x${meta.nz}.`);
       }
       const segMask = new Uint8Array(voxels.length);
       for (let i = 0; i < voxels.length; i++) {
@@ -108,6 +111,18 @@ window.NiftiParser = (function() {
         2: 'Peritumoral Edema (ED)',
         4: 'Enhancing Tumor (ET)'
       });
+
+      // Add to loaded files list
+      const existing = (window.AppState.getLoadedFiles() || []).filter(f => f.name !== file.name);
+      existing.push({
+        name: file.name,
+        size: file.size,
+        modality: 'seg',
+        role: '3D Tumor Ground Truth Mask',
+        isMask: true,
+        isActive: true
+      });
+      window.AppState.setLoadedFiles(existing);
       return meta;
     }
 
@@ -122,6 +137,16 @@ window.NiftiParser = (function() {
       window.AppState.addModality('flair', voxels, meta, file);
       window.AppState.setModality('flair');
     }
+
+    const currentFiles = (window.AppState.getLoadedFiles() || []).filter(f => f.name !== file.name);
+    currentFiles.push({
+      name: file.name,
+      size: file.size,
+      modality: modKey || 'flair',
+      role: modKey ? `${modKey.toUpperCase()} Scan` : 'NIfTI Volume',
+      isMask: false
+    });
+    window.AppState.setLoadedFiles(currentFiles);
 
     return meta;
   }
@@ -223,6 +248,65 @@ window.NiftiParser = (function() {
     } else {
       window.AppState.clearSegmentation();
     }
+
+    // Build structured selected files list for tray & sidebar display
+    const seriesFileList = [];
+    if (flairFile) {
+      seriesFileList.push({
+        name: flairFile.name,
+        size: flairFile.size,
+        modality: 'flair',
+        role: 'FLAIR (Peritumoral Edema)',
+        isMask: false
+      });
+    }
+    if (t1ceFile) {
+      seriesFileList.push({
+        name: t1ceFile.name,
+        size: t1ceFile.size,
+        modality: 't1ce',
+        role: 'T1ce (Enhancing Tumor Core)',
+        isMask: false
+      });
+    }
+    if (t1File) {
+      seriesFileList.push({
+        name: t1File.name,
+        size: t1File.size,
+        modality: 't1',
+        role: 'T1 (Anatomical Reference)',
+        isMask: false
+      });
+    }
+    if (t2File) {
+      seriesFileList.push({
+        name: t2File.name,
+        size: t2File.size,
+        modality: 't2',
+        role: 'T2 (Fluid / Edema Sequence)',
+        isMask: false
+      });
+    }
+    if (segFile) {
+      seriesFileList.push({
+        name: segFile.name,
+        size: segFile.size,
+        modality: 'seg',
+        role: 'Ground Truth Mask (ET, ED, NCR)',
+        isMask: true
+      });
+    }
+    others.forEach(oth => {
+      seriesFileList.push({
+        name: oth.name,
+        size: oth.size,
+        modality: 'other',
+        role: 'Additional Scan Volume',
+        isMask: false
+      });
+    });
+
+    window.AppState.setLoadedFiles(seriesFileList);
 
     return primaryResult.meta;
   }

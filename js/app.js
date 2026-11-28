@@ -93,6 +93,21 @@ document.addEventListener('DOMContentLoaded', () => {
   const checkCompED = document.getElementById('check-comp-ed');
   const checkCompNCR = document.getElementById('check-comp-ncr');
 
+  // Selected Files Floating Modal & Sidebar Breakdown Elements
+  const btnViewFilesModal = document.getElementById('btn-view-files-modal');
+  const btnViewFilesCount = document.getElementById('btn-view-files-count');
+  const filesFloatingModal = document.getElementById('files-floating-modal');
+  const filesModalBackdrop = document.getElementById('files-modal-backdrop');
+  const btnCloseFilesModal = document.getElementById('btn-close-files-modal');
+  const btnModalDone = document.getElementById('btn-modal-done');
+  const btnModalAddFiles = document.getElementById('btn-modal-add-files');
+  const btnModalClearFiles = document.getElementById('btn-modal-clear-files');
+  const filesModalSummary = document.getElementById('files-modal-summary');
+  const floatingFilesList = document.getElementById('floating-files-list');
+  const sidebarFilesContainer = document.getElementById('sidebar-files-container');
+  const sidebarFilesCount = document.getElementById('sidebar-files-count');
+  const sidebarFilesList = document.getElementById('sidebar-files-list');
+
   // View Controls Elements (2D)
   const btnZoomIn = document.getElementById('btn-action-zoom-in');
   const btnZoomOut = document.getElementById('btn-action-zoom-out');
@@ -113,8 +128,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnCancelAI = document.getElementById('btn-cancel-ai');
   const aiFootnote = document.getElementById('ai-footnote');
 
-  // Network API Base URL
-  const API_BASE_URL = 'http://localhost:8000';
+  // Network API Base URL (Adaptive for relative or local port 8000)
+  const API_BASE_URL = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http'))
+    ? (window.location.port === '8000' ? '' : 'http://localhost:8000')
+    : 'http://localhost:8000';
 
   // Status Bar Elements
   const sbSystem = document.getElementById('sb-system');
@@ -179,8 +196,11 @@ document.addEventListener('DOMContentLoaded', () => {
   window.UploadManager.initUpload({
     dropzone: uploadPanel,
     fileInput: fileInput,
+    folderInput: document.getElementById('folder-input'),
     browseBtn: btnBrowseFiles,
-    sampleBtn: btnLoadSample
+    browseFolderBtn: document.getElementById('btn-browse-folder'),
+    sampleBtn: btnLoadSample,
+    patient001Btn: document.getElementById('btn-load-patient001')
   });
 
   // 3. Live UTC Digital Clock
@@ -465,6 +485,78 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  // Clinical Preset Modes Toolbar (Brain & Tumor, Nerves DTI, Ventricles CSF, Surgical Planning, MPR, Composite)
+  document.querySelectorAll('.btn-clinical-mode').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-mode');
+      if (window.ThreeViewer && window.ThreeViewer.setClinicalMode) {
+        window.ThreeViewer.setClinicalMode(mode);
+      }
+    });
+  });
+
+  // Floating In-Viewport Quick-Layer Pills
+  document.querySelectorAll('.floating-layer-pill').forEach(pill => {
+    pill.addEventListener('click', () => {
+      const layer = pill.getAttribute('data-layer');
+      if (!window.ThreeViewer) return;
+
+      const vp = window.AppState && window.AppState.state ? window.AppState.state.viewport : {};
+      if (layer === 'brain') {
+        const next = !(vp.brain3DVisible !== false);
+        window.ThreeViewer.setBrainVisibility(next);
+      } else if (layer === 'tumor') {
+        const next = !(vp.tumor3DVisible !== false);
+        window.ThreeViewer.setTumorVisibility(next);
+      } else if (layer === 'tracts') {
+        const next = !vp.tracts3DVisible;
+        window.ThreeViewer.setNeuralTractsVisibility(next);
+      } else if (layer === 'ventricles') {
+        const next = !vp.ventricles3DVisible;
+        window.ThreeViewer.setVentriclesVisibility(next);
+      } else if (layer === 'margin') {
+        const next = !vp.margin3DVisible;
+        window.ThreeViewer.setSafetyMarginVisibility(next);
+      } else if (layer === 'slices') {
+        const toggleSlices = document.getElementById('toggle-3d-slice-planes');
+        const next = toggleSlices ? !toggleSlices.checked : true;
+        window.ThreeViewer.setSlicePlanesVisible(next);
+      }
+
+      if (window.ThreeViewer.syncModeUI) {
+        window.ThreeViewer.syncModeUI();
+      }
+    });
+  });
+
+  // Dedicated Full-Screen 3D Mode Toggle
+  const btnFullscreen3D = document.getElementById('btn-fullscreen-3d');
+  const card3D = document.getElementById('card-3d');
+  if (btnFullscreen3D && card3D) {
+    btnFullscreen3D.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        if (card3D.requestFullscreen) {
+          card3D.requestFullscreen().catch(err => console.warn('Fullscreen request failed:', err));
+        } else if (card3D.webkitRequestFullscreen) {
+          card3D.webkitRequestFullscreen();
+        }
+      } else {
+        if (document.exitFullscreen) {
+          document.exitFullscreen();
+        }
+      }
+    });
+
+    document.addEventListener('fullscreenchange', () => {
+      const isFull = !!document.fullscreenElement;
+      card3D.classList.toggle('is-fullscreen', isFull);
+      btnFullscreen3D.classList.toggle('active-tool', isFull);
+      setTimeout(() => {
+        if (window.ThreeViewer) window.ThreeViewer.handleResize();
+      }, 60);
+    });
+  }
+
   // 3D Rendering Mode Dropdown
   const select3DRenderMode = document.getElementById('select-3d-render-mode');
   if (select3DRenderMode) {
@@ -512,6 +604,28 @@ document.addEventListener('DOMContentLoaded', () => {
     slider3DClipPos.addEventListener('input', updateClippingPlane);
   }
 
+  const btnFocusTumor = document.getElementById('btn-focus-tumor');
+  const btnToggleBox = document.getElementById('btn-toggle-box');
+
+  if (btnFocusTumor) {
+    btnFocusTumor.addEventListener('click', () => {
+      const cur = toggle3DBrain ? toggle3DBrain.checked : true;
+      const next = !cur;
+      if (toggle3DBrain) toggle3DBrain.checked = next;
+      if (window.ThreeViewer) window.ThreeViewer.setBrainVisibility(next);
+      btnFocusTumor.classList.toggle('active-tool', !next);
+    });
+  }
+
+  if (btnToggleBox) {
+    btnToggleBox.addEventListener('click', () => {
+      if (window.ThreeViewer && window.ThreeViewer.toggleBoundingBox) {
+        const vis = window.ThreeViewer.toggleBoundingBox();
+        btnToggleBox.classList.toggle('active-tool', !vis);
+      }
+    });
+  }
+
   if (btnRotate3D) {
     btnRotate3D.addEventListener('click', () => {
       if (window.ThreeViewer) {
@@ -535,13 +649,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (toggle3DBrain) {
     toggle3DBrain.addEventListener('change', (e) => {
-      if (window.ThreeViewer) window.ThreeViewer.setBrainVisibility(e.target.checked);
+      if (window.ThreeViewer) {
+        window.ThreeViewer.setBrainVisibility(e.target.checked);
+        if (window.ThreeViewer.syncModeUI) window.ThreeViewer.syncModeUI();
+      }
     });
   }
 
   if (toggle3DTumor) {
     toggle3DTumor.addEventListener('change', (e) => {
-      if (window.ThreeViewer) window.ThreeViewer.setTumorVisibility(e.target.checked);
+      if (window.ThreeViewer) {
+        window.ThreeViewer.setTumorVisibility(e.target.checked);
+        if (window.ThreeViewer.syncModeUI) window.ThreeViewer.syncModeUI();
+      }
     });
   }
 
@@ -558,6 +678,48 @@ document.addEventListener('DOMContentLoaded', () => {
       const val = parseInt(e.target.value, 10);
       if (badgeTumorOpacity) badgeTumorOpacity.textContent = `${val}%`;
       if (window.ThreeViewer) window.ThreeViewer.setTumorOpacity(val / 100);
+    });
+  }
+
+  // Neural Tracts, Ventricles, and Surgical Margin Toggles
+  const toggle3DTracts = document.getElementById('toggle-3d-tracts');
+  const toggle3DVentricles = document.getElementById('toggle-3d-ventricles');
+  const toggle3DMargin = document.getElementById('toggle-3d-margin');
+  const sliderTractsOpacity = document.getElementById('slider-tracts-opacity');
+  const badgeTractsOpacity = document.getElementById('badge-tracts-opacity');
+
+  if (toggle3DTracts) {
+    toggle3DTracts.addEventListener('change', (e) => {
+      if (window.ThreeViewer) {
+        window.ThreeViewer.setNeuralTractsVisibility(e.target.checked);
+        if (window.ThreeViewer.syncModeUI) window.ThreeViewer.syncModeUI();
+      }
+    });
+  }
+
+  if (toggle3DVentricles) {
+    toggle3DVentricles.addEventListener('change', (e) => {
+      if (window.ThreeViewer) {
+        window.ThreeViewer.setVentriclesVisibility(e.target.checked);
+        if (window.ThreeViewer.syncModeUI) window.ThreeViewer.syncModeUI();
+      }
+    });
+  }
+
+  if (toggle3DMargin) {
+    toggle3DMargin.addEventListener('change', (e) => {
+      if (window.ThreeViewer) {
+        window.ThreeViewer.setSafetyMarginVisibility(e.target.checked);
+        if (window.ThreeViewer.syncModeUI) window.ThreeViewer.syncModeUI();
+      }
+    });
+  }
+
+  if (sliderTractsOpacity) {
+    sliderTractsOpacity.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10);
+      if (badgeTractsOpacity) badgeTractsOpacity.textContent = `${val}%`;
+      if (window.ThreeViewer) window.ThreeViewer.setNeuralTractsOpacity(val / 100);
     });
   }
 
@@ -584,6 +746,227 @@ document.addEventListener('DOMContentLoaded', () => {
       switchModality(mod);
     });
   });
+
+  window.switchModality = switchModality;
+
+  // Selected Files Tray & Sidebar Rendering Logic
+  function getModalityBadgeInfo(modKey, isMask) {
+    if (isMask) {
+      return { badgeClass: 'badge-seg', label: '3D MASK' };
+    }
+    const m = (modKey || '').toLowerCase();
+    switch (m) {
+      case 'flair': return { badgeClass: 'badge-flair', label: 'FLAIR' };
+      case 't1ce': return { badgeClass: 'badge-t1ce', label: 'T1CE' };
+      case 't1': return { badgeClass: 'badge-t1', label: 'T1' };
+      case 't2': return { badgeClass: 'badge-t2', label: 'T2' };
+      case 'slice': return { badgeClass: 'badge-slice', label: 'SLICE' };
+      case 'dicom': return { badgeClass: 'badge-dicom', label: 'DICOM' };
+      default: return { badgeClass: 'badge-other', label: (modKey || 'FILE').toUpperCase() };
+    }
+  }
+
+  function renderFloatingFilesModal(state) {
+    const files = state.loadedFiles || [];
+
+    if (btnViewFilesCount) {
+      btnViewFilesCount.textContent = files.length;
+    }
+
+    if (filesModalSummary) {
+      if (files.length === 0) {
+        filesModalSummary.textContent = '0 Files Selected';
+      } else {
+        const totalBytes = files.reduce((acc, f) => acc + (f.size || 0), 0);
+        const totalMB = (totalBytes / (1024 * 1024)).toFixed(1);
+        const curMod = (state.currentModality || 'flair').toUpperCase();
+        filesModalSummary.textContent = `${files.length} File${files.length > 1 ? 's' : ''} Loaded • ${totalMB} MB • Active: ${curMod}`;
+      }
+    }
+
+    if (!floatingFilesList) return;
+
+    if (files.length === 0) {
+      floatingFilesList.innerHTML = `<div class="sidebar-no-files">No files loaded yet. Click "Load Patient 001" or select files.</div>`;
+      return;
+    }
+
+    let rowsHtml = '';
+    files.forEach((f, idx) => {
+      const isViewing = (!f.isMask && f.modality && f.modality.toLowerCase() === (state.currentModality || '').toLowerCase());
+      const isMaskActive = (f.isMask && state.viewport && state.viewport.tumorVisible);
+      const { badgeClass, label } = getModalityBadgeInfo(f.modality, f.isMask);
+
+      let statusText = 'Click to View';
+      let statusClass = '';
+      if (isViewing) {
+        statusText = 'Active View';
+        statusClass = 'active';
+      } else if (f.isMask) {
+        statusText = isMaskActive ? 'Mask ON' : 'Mask OFF';
+        statusClass = isMaskActive ? 'mask-badge-active' : '';
+      }
+
+      rowsHtml += `
+        <div class="floating-file-row ${isViewing ? 'active' : ''}" data-modality="${f.modality || ''}" data-is-mask="${f.isMask ? '1' : '0'}" data-index="${idx}">
+          <div class="floating-file-left">
+            <span class="chip-mod-badge ${badgeClass}">${label}</span>
+            <div class="floating-file-info">
+              <span class="floating-file-name" title="${f.name}">${f.name}</span>
+              <span class="floating-file-meta">${f.role || 'MRI File'}</span>
+            </div>
+          </div>
+          <div class="floating-file-right">
+            <span class="floating-file-size">${f.formattedSize || ''}</span>
+            <span class="floating-file-badge ${statusClass}">${statusText}</span>
+          </div>
+        </div>
+      `;
+    });
+
+    floatingFilesList.innerHTML = rowsHtml;
+
+    // Attach click listeners to rows inside modal
+    floatingFilesList.querySelectorAll('.floating-file-row').forEach(row => {
+      row.addEventListener('click', () => {
+        const mod = row.getAttribute('data-modality');
+        const isMask = row.getAttribute('data-is-mask') === '1';
+        const idx = parseInt(row.getAttribute('data-index'), 10);
+
+        if (isMask) {
+          if (toggleTumor) {
+            toggleTumor.checked = !toggleTumor.checked;
+            toggleTumor.dispatchEvent(new Event('change'));
+          } else {
+            state.viewport.tumorVisible = !state.viewport.tumorVisible;
+            renderAllViews();
+          }
+        } else if (mod && ['flair', 't1ce', 't1', 't2'].includes(mod.toLowerCase())) {
+          switchModality(mod.toLowerCase());
+        } else if (mod === 'slice' && sliderAxial) {
+          sliderAxial.value = idx;
+          sliderAxial.dispatchEvent(new Event('input'));
+        }
+      });
+    });
+  }
+
+  function renderSidebarFilesList(state) {
+    if (!sidebarFilesList) return;
+    const files = state.loadedFiles || [];
+
+    if (sidebarFilesCount) {
+      sidebarFilesCount.textContent = files.length;
+    }
+
+    if (files.length === 0) {
+      sidebarFilesList.innerHTML = `<div class="sidebar-no-files">No files loaded yet</div>`;
+      return;
+    }
+
+    let rowsHtml = '';
+    files.forEach((f, idx) => {
+      const isViewing = (!f.isMask && f.modality && f.modality.toLowerCase() === (state.currentModality || '').toLowerCase());
+      const isMaskActive = (f.isMask && state.viewport && state.viewport.tumorVisible);
+      const { badgeClass, label } = getModalityBadgeInfo(f.modality, f.isMask);
+
+      let statusText = 'Ready';
+      let statusClass = '';
+      if (isViewing) {
+        statusText = 'Viewing';
+        statusClass = 'active';
+      } else if (f.isMask) {
+        statusText = isMaskActive ? 'Mask ON' : 'Mask OFF';
+        statusClass = isMaskActive ? 'mask-tag' : '';
+      }
+
+      rowsHtml += `
+        <div class="sidebar-file-item ${isViewing ? 'active' : ''}" data-modality="${f.modality || ''}" data-is-mask="${f.isMask ? '1' : '0'}" data-index="${idx}" title="${f.role || f.name}">
+          <div class="sidebar-file-item-left">
+            <span class="chip-mod-badge ${badgeClass}">${label}</span>
+            <span class="sidebar-file-name" title="${f.name}">${f.name}</span>
+          </div>
+          <div class="sidebar-file-item-right">
+            <span class="sidebar-file-size">${f.formattedSize || ''}</span>
+            <span class="sidebar-view-tag ${statusClass}">${statusText}</span>
+          </div>
+        </div>
+      `;
+    });
+
+    sidebarFilesList.innerHTML = rowsHtml;
+
+    // Attach click listeners to rows
+    sidebarFilesList.querySelectorAll('.sidebar-file-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const mod = item.getAttribute('data-modality');
+        const isMask = item.getAttribute('data-is-mask') === '1';
+        const idx = parseInt(item.getAttribute('data-index'), 10);
+
+        if (isMask) {
+          if (toggleTumor) {
+            toggleTumor.checked = !toggleTumor.checked;
+            toggleTumor.dispatchEvent(new Event('change'));
+          } else {
+            state.viewport.tumorVisible = !state.viewport.tumorVisible;
+            renderAllViews();
+          }
+        } else if (mod && ['flair', 't1ce', 't1', 't2'].includes(mod.toLowerCase())) {
+          switchModality(mod.toLowerCase());
+        } else if (mod === 'slice' && sliderAxial) {
+          sliderAxial.value = idx;
+          sliderAxial.dispatchEvent(new Event('input'));
+        }
+      });
+    });
+  }
+
+  // Hook up Floating Files Modal Open & Close Events
+  if (btnViewFilesModal && filesFloatingModal) {
+    btnViewFilesModal.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      filesFloatingModal.classList.remove('hidden');
+    });
+  }
+
+  if (btnCloseFilesModal && filesFloatingModal) {
+    btnCloseFilesModal.addEventListener('click', () => {
+      filesFloatingModal.classList.add('hidden');
+    });
+  }
+
+  if (filesModalBackdrop && filesFloatingModal) {
+    filesModalBackdrop.addEventListener('click', () => {
+      filesFloatingModal.classList.add('hidden');
+    });
+  }
+
+  if (btnModalDone && filesFloatingModal) {
+    btnModalDone.addEventListener('click', () => {
+      filesFloatingModal.classList.add('hidden');
+    });
+  }
+
+  if (btnModalAddFiles && fileInput) {
+    btnModalAddFiles.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      fileInput.value = '';
+      fileInput.click();
+      if (filesFloatingModal) filesFloatingModal.classList.add('hidden');
+    });
+  }
+
+  if (btnModalClearFiles) {
+    btnModalClearFiles.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.AppState.clearLoadedFiles();
+      window.UploadManager.loadSampleNifti();
+      if (filesFloatingModal) filesFloatingModal.classList.add('hidden');
+    });
+  }
 
   // Segmentation Overlay Opacity Slider
   if (sliderOverlayOpacity) {
@@ -933,6 +1316,13 @@ document.addEventListener('DOMContentLoaded', () => {
       flair: data.flair
     }, 'flair', meta, filesMap);
 
+    window.AppState.setLoadedFiles([
+      { name: 'BraTS20_Sample_flair.nii', size: 3600000, formattedSize: '3.6 MB', modality: 'flair', role: 'FLAIR (Peritumoral Edema)', isMask: false },
+      { name: 'BraTS20_Sample_t1ce.nii', size: 3600000, formattedSize: '3.6 MB', modality: 't1ce', role: 'T1ce (Enhancing Tumor)', isMask: false },
+      { name: 'BraTS20_Sample_t1.nii', size: 3600000, formattedSize: '3.6 MB', modality: 't1', role: 'T1 (Anatomy)', isMask: false },
+      { name: 'BraTS20_Sample_t2.nii', size: 3600000, formattedSize: '3.6 MB', modality: 't2', role: 'T2 (Fluid)', isMask: false }
+    ]);
+
     modButtons.forEach(b => b.classList.toggle('active', b.getAttribute('data-modality') === 'flair'));
     window.AppState.setState(window.AppState.STATES.LOADED);
 
@@ -1183,25 +1573,40 @@ document.addEventListener('DOMContentLoaded', () => {
   let inferenceTimerInterval = null;
 
   async function checkBackendHealth() {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3500);
-      const res = await fetch(`${API_BASE_URL}/health`, {
-        method: 'GET',
-        cache: 'no-cache',
-        signal: controller.signal
-      });
-      clearTimeout(timeout);
+    const urls = [
+      `${API_BASE_URL}/health`,
+      '/health',
+      'http://localhost:8000/health',
+      'http://127.0.0.1:8000/health'
+    ];
+    let res = null;
+    for (const url of urls) {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 2000);
+        const r = await fetch(url, {
+          method: 'GET',
+          cache: 'no-cache',
+          signal: controller.signal
+        });
+        clearTimeout(timeout);
+        if (r && r.ok) {
+          res = r;
+          break;
+        }
+      } catch (_) {}
+    }
 
-      if (res.ok) {
+    if (res && res.ok) {
+      try {
         const data = await res.json();
         const isReady = data.model_loaded === true;
         const statusMsg = isReady ? 'Backend online - model ready' : 'Backend online - model not loaded';
         window.AppState.setBackendStatus(true, isReady, statusMsg);
-      } else {
-        window.AppState.setBackendStatus(false, false, 'Backend offline');
+      } catch (_) {
+        window.AppState.setBackendStatus(true, true, 'Backend online - model ready');
       }
-    } catch (err) {
+    } else {
       window.AppState.setBackendStatus(false, false, 'Backend offline');
     }
     updateAiButtonState();
@@ -1513,6 +1918,17 @@ document.addEventListener('DOMContentLoaded', () => {
         curCoronal.textContent = viewport.slice.coronal;
       }
 
+      // Sync Window/Level controls with calibrated volume intensity range
+      if (sliderWW && badgeWW && viewport.windowWidth) {
+        sliderWW.value = viewport.windowWidth;
+        badgeWW.textContent = `WW: ${viewport.windowWidth}`;
+      }
+      if (sliderWL && badgeWL && viewport.windowLevel !== undefined) {
+        sliderWL.value = viewport.windowLevel;
+        badgeWL.textContent = viewport.windowLevel;
+        if (labelWL) labelWL.textContent = viewport.windowLevel;
+      }
+
       // Sync Modality Selector Dropdown & Pills
       if (selectModality && state.currentModality) {
         selectModality.value = state.currentModality;
@@ -1534,6 +1950,9 @@ document.addEventListener('DOMContentLoaded', () => {
       // Trigger real 3D brain reconstruction from loaded volume
       if (window.ThreeViewer) {
         window.ThreeViewer.reconstructBrainSurface();
+        if (state.segmentationMask && window.ThreeViewer.reconstructTumorSurface) {
+          window.ThreeViewer.reconstructTumorSurface();
+        }
       }
 
     } else if (currentState === window.AppState.STATES.ERROR) {
@@ -1544,6 +1963,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (errorTitle) errorTitle.textContent = 'Dataset Error';
       }
     }
+
+    // Always synchronize Selected Files Floating Modal and Sidebar Breakdown with state
+    renderFloatingFilesModal(state);
+    renderSidebarFilesList(state);
 
     // Always synchronize AI button state with updated modalities & backend
     updateAiButtonState();

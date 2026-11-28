@@ -502,8 +502,54 @@ window.MarchingCubes = (function() {
     return extractIsosurface(smoothed, nx, ny, nz, dx, dy, dz, 0.35, step);
   }
 
+  /**
+   * Extract high-fidelity, organic anatomical brain parenchyma surface
+   * Applies density normalization and 3D smoothing filter to eliminate
+   * raw voxel stair-stepping, noise spikes, and granular roughness.
+   */
+  function extractSmoothBrainSurface(volume, nx, ny, nz, dx, dy, dz, threshold, step = 2) {
+    if (!volume || volume.length === 0) return new Float32Array(0);
+
+    const sliceSize = nx * ny;
+    const density = new Float32Array(nx * ny * nz);
+
+    for (let i = 0; i < volume.length; i++) {
+      if (volume[i] > threshold) {
+        density[i] = 1.0;
+      }
+    }
+
+    const smoothed = new Float32Array(nx * ny * nz);
+    for (let z = 1; z < nz - 1; z++) {
+      const zOff = z * sliceSize;
+      for (let y = 1; y < ny - 1; y++) {
+        const yOff = zOff + y * nx;
+        for (let x = 1; x < nx - 1; x++) {
+          if (density[yOff + x] > 0 || density[yOff + x - 1] > 0 || density[yOff + x + 1] > 0 ||
+              density[yOff - nx + x] > 0 || density[yOff + nx + x] > 0 ||
+              density[yOff - sliceSize + x] > 0 || density[yOff + sliceSize + x] > 0) {
+            let sum = 0;
+            for (let dz_ = -1; dz_ <= 1; dz_++) {
+              const oz = (z + dz_) * sliceSize;
+              for (let dy_ = -1; dy_ <= 1; dy_++) {
+                const oy = oz + (y + dy_) * nx;
+                for (let dx_ = -1; dx_ <= 1; dx_++) {
+                  sum += density[oy + (x + dx_)];
+                }
+              }
+            }
+            smoothed[yOff + x] = sum / 27;
+          }
+        }
+      }
+    }
+
+    return extractIsosurface(smoothed, nx, ny, nz, dx, dy, dz, 0.35, step);
+  }
+
   return {
     extractIsosurface,
-    extractMaskSurface
+    extractMaskSurface,
+    extractSmoothBrainSurface
   };
 })();
