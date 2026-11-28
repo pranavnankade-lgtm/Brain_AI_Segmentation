@@ -1,0 +1,642 @@
+/**
+ * BrainVision 3D - MRI Assistant Dedicated Stylesheet
+ * Cyber-Medical Dark Workstation Theme matching existing BrainVision styles
+ */
+
+/* ==========================================================================
+   HEADER TOGGLE BUTTON (Added into Top Header Bar)
+   ========================================================================== */
+.center-stage {
+  min-width: 0;
+}
+
+.btn-header-assistant {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  color: #00F0FF;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-family: 'Inter', -apple-system, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.btn-header-assistant:hover {
+  background: rgba(0, 240, 255, 0.18);
+  border-color: #00F0FF;
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.25);
+}
+
+.btn-header-assistant.active {
+  background: rgba(0, 240, 255, 0.25);
+  border-color: #00F0FF;
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.4);
+}
+
+.btn-header-assistant .assistant-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10B981;
+  box-shadow: 0 0 6px #10B981;
+  display: inline-block;
+  animation: pulseAssistantDot 2s infinite;
+}
+
+@keyframes pulseAssistantDot {
+  0% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.25); opacity: 1; }
+  100% { transform: scale(1); opacity: 0.9; }
+}
+
+
+/* ==========================================================================
+   MRI ASSISTANT PANEL CONTAINER (Dockable / Collapsible Right Side)
+   ========================================================================== */
+.mri-assistant-panel {
+  position: relative;
+  width: 360px;
+  min-width: 340px;
+  max-width: 420px;
+  height: 100%;
+  background: #0B0F19;
+  border: 1px solid #1E293B;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: -4px 0 20px rgba(0, 0, 0, 0.4);
+  transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+              min-width 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+              opacity 0.25s ease,
+              transform 0.25s ease;
+  z-index: 40;
+}
+
+/* Collapsed state */
+.mri-assistant-panel.collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+
+/* ==========================================================================
+   PANEL HEADER
+   ========================================================================== */
+.assistant-header {
+  padding: 12px 14px;
+  background: linear-gradient(180deg, #111622 0%, #0D121D 100%);
+  border-bottom: 1px solid #1E293B;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.assistant-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.assistant-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant-gemini-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, rgba(0, 240, 255, 0.2) 0%, rgba(56, 189, 248, 0.2) 100%);
+  border: 1px solid rgba(0, 240, 255, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #00F0FF;
+}
+
+.assistant-title-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.assistant-title {
+  font-family: 'Inter', -apple-system, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: #E2E8F0;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.assistant-title .ai-chip {
+  background: rgba(0, 240, 255, 0.12);
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  color: #00F0FF;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  letter-spacing: 0.05em;
+}
+
+.assistant-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.assistant-tool-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #94A3B8;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.assistant-tool-btn:hover {
+  background: #1E293B;
+  color: #E2E8F0;
+  border-color: #334155;
+}
+
+.assistant-tool-btn.active {
+  background: rgba(0, 240, 255, 0.12);
+  color: #00F0FF;
+  border-color: rgba(0, 240, 255, 0.35);
+}
+
+/* Status bar row in header */
+.assistant-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.assistant-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid #1E293B;
+  padding: 3px 8px;
+  border-radius: 12px;
+  color: #94A3B8;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+}
+
+.assistant-status-indicator-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #64748B;
+}
+
+.assistant-status-indicator-dot.online {
+  background: #10B981;
+  box-shadow: 0 0 6px #10B981;
+}
+
+.assistant-status-indicator-dot.unconfigured {
+  background: #F59E0B;
+  box-shadow: 0 0 6px #F59E0B;
+}
+
+.assistant-status-indicator-dot.busy {
+  background: #00F0FF;
+  box-shadow: 0 0 6px #00F0FF;
+  animation: pulseAssistantDot 1s infinite;
+}
+
+.assistant-status-indicator-dot.error {
+  background: #EF4444;
+  box-shadow: 0 0 6px #EF4444;
+}
+
+.assistant-voice-toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #94A3B8;
+}
+
+.assistant-voice-toggle-group label {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+
+/* ==========================================================================
+   CHAT MESSAGES HISTORY CONTAINER
+   ========================================================================== */
+.assistant-chat-history {
+  flex: 1;
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: radial-gradient(circle at 50% 0%, rgba(0, 240, 255, 0.02) 0%, transparent 60%);
+}
+
+.assistant-chat-history::-webkit-scrollbar {
+  width: 4px;
+}
+.assistant-chat-history::-webkit-scrollbar-track {
+  background: transparent;
+}
+.assistant-chat-history::-webkit-scrollbar-thumb {
+  background: #1E293B;
+  border-radius: 4px;
+}
+.assistant-chat-history::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
+
+
+/* ==========================================================================
+   SUGGESTED QUESTIONS CARDS (When Conversation Is Empty)
+   ========================================================================== */
+.assistant-suggestions-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.suggestions-intro {
+  font-size: 11px;
+  color: #64748B;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.suggestion-chip {
+  background: #111622;
+  border: 1px solid #1E293B;
+  color: #CBD5E1;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.suggestion-chip:hover {
+  background: rgba(0, 240, 255, 0.08);
+  border-color: rgba(0, 240, 255, 0.4);
+  color: #00F0FF;
+  transform: translateX(3px);
+}
+
+.suggestion-chip .chip-icon {
+  color: #00F0FF;
+  flex-shrink: 0;
+}
+
+
+/* ==========================================================================
+   MESSAGE BUBBLES
+   ========================================================================== */
+.assistant-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 92%;
+  animation: fadeInMsg 0.2s ease-out;
+}
+
+@keyframes fadeInMsg {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* User Message Bubble */
+.assistant-msg.msg-user {
+  align-self: flex-end;
+}
+
+.assistant-msg.msg-user .msg-bubble {
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #F1F5F9;
+  border-radius: 10px 10px 2px 10px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.assistant-msg.msg-user .msg-meta {
+  align-self: flex-end;
+  font-size: 10px;
+  color: #64748B;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Assistant Message Bubble */
+.assistant-msg.msg-assistant {
+  align-self: flex-start;
+  max-width: 96%;
+}
+
+.assistant-msg.msg-assistant .msg-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #00F0FF;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.assistant-msg.msg-assistant .msg-bubble {
+  background: #111622;
+  border: 1px solid #1E293B;
+  border-left: 2px solid #00F0FF;
+  color: #E2E8F0;
+  border-radius: 2px 10px 10px 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
+}
+
+.msg-bubble p {
+  margin: 0 0 6px 0;
+}
+.msg-bubble p:last-child {
+  margin-bottom: 0;
+}
+
+.msg-bubble h3 {
+  font-size: 12.5px;
+  color: #00F0FF;
+  margin: 6px 0 4px 0;
+  font-weight: 600;
+}
+
+.msg-bubble ul, .msg-bubble ol {
+  margin: 4px 0 6px 16px;
+  padding: 0;
+}
+
+.msg-bubble li {
+  margin-bottom: 3px;
+}
+
+.msg-bubble strong {
+  color: #F8FAFC;
+  font-weight: 600;
+}
+
+.msg-bubble code {
+  background: rgba(0, 0, 0, 0.4);
+  color: #38BDF8;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.msg-bubble blockquote {
+  border-left: 2px solid #00F0FF;
+  background: rgba(0, 240, 255, 0.05);
+  margin: 6px 0;
+  padding: 4px 8px;
+  border-radius: 0 4px 4px 0;
+  font-size: 11.5px;
+  color: #94A3B8;
+}
+
+/* Action Execution Pill inside message */
+.msg-action-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #10B981;
+  font-size: 10.5px;
+  font-family: 'JetBrains Mono', monospace;
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+
+/* Loading / Typing Indicator */
+.assistant-loading-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #111622;
+  border: 1px solid #1E293B;
+  border-radius: 8px;
+  width: fit-content;
+  color: #94A3B8;
+  font-size: 11px;
+}
+
+.typing-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.typing-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #00F0FF;
+  animation: typingDotBounce 1.4s infinite ease-in-out both;
+}
+
+.typing-dots span:nth-child(1) { animation-delay: -0.32s; }
+.typing-dots span:nth-child(2) { animation-delay: -0.16s; }
+.typing-dots span:nth-child(3) { animation-delay: 0s; }
+
+@keyframes typingDotBounce {
+  0%, 80%, 100% { transform: scale(0); opacity: 0.3; }
+  40% { transform: scale(1); opacity: 1; }
+}
+
+
+/* ==========================================================================
+   INPUT BOX & CONTROLS FOOTER
+   ========================================================================== */
+.assistant-input-footer {
+  padding: 10px 12px;
+  background: #0D121D;
+  border-top: 1px solid #1E293B;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.assistant-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  background: #111622;
+  border: 1px solid #1E293B;
+  border-radius: 8px;
+  padding: 5px 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.assistant-input-row:focus-within {
+  border-color: #00F0FF;
+  box-shadow: 0 0 0 2px rgba(0, 240, 255, 0.15);
+}
+
+.assistant-textarea {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #F1F5F9;
+  font-family: 'Inter', -apple-system, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.4;
+  padding: 4px 6px;
+  resize: none;
+  max-height: 80px;
+  min-height: 24px;
+}
+
+.assistant-textarea::placeholder {
+  color: #64748B;
+}
+
+/* Microphone Button */
+.btn-assistant-mic {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #94A3B8;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.btn-assistant-mic:hover {
+  background: #1E293B;
+  color: #00F0FF;
+}
+
+/* Listening animated state */
+.btn-assistant-mic.listening {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: #EF4444;
+  color: #EF4444;
+  animation: micPulse 1.2s infinite;
+}
+
+@keyframes micPulse {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
+  70% { transform: scale(1.08); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+/* Send Button */
+.btn-assistant-send {
+  background: #00F0FF;
+  border: none;
+  color: #090C10;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.btn-assistant-send:hover:not(:disabled) {
+  background: #38BDF8;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
+}
+
+.btn-assistant-send:disabled {
+  background: #1E293B;
+  color: #64748B;
+  cursor: not-allowed;
+}
+
+/* Medical Disclaimer Footnote */
+.assistant-disclaimer-note {
+  font-size: 10px;
+  color: #64748B;
+  text-align: center;
+  letter-spacing: -0.01em;
+}
+
+
+/* ==========================================================================
+   RESPONSIVENESS & WORKSPACE INTEGRATION
+   ========================================================================== */
+@media (max-width: 1200px) {
+  .mri-assistant-panel {
+    position: absolute;
+    right: 10px;
+    top: 58px;
+    bottom: 42px;
+    height: auto;
+    width: 340px;
+  }
+}
+
+@media (max-width: 768px) {
+  .mri-assistant-panel {
+    position: fixed;
+    top: 48px;
+    left: 0;
+    right: 0;
+    bottom: 32px;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 0;
+  }
+}

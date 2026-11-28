@@ -124,6 +124,13 @@ for folder in ["css", "js", "assets"]:
     if os.path.exists(f_path):
         app.mount(f"/{folder}", StaticFiles(directory=f_path), name=folder)
 
+# Integrate BrainVision MRI Assistant (Gemini API Router)
+try:
+    from backend.mri_assistant import assistant_router
+except ImportError:
+    from mri_assistant import assistant_router
+app.include_router(assistant_router)
+
 
 def get_gpu_telemetry() -> Dict:
     """Retrieve GPU memory and hardware telemetry."""
