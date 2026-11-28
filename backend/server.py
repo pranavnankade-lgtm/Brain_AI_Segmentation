@@ -184,7 +184,14 @@ async def serve_workstation():
     """Serve the main BrainVision 3D browser workstation."""
     index_path = os.path.join(ROOT_DIR, "index.html")
     if os.path.exists(index_path):
-        return FileResponse(index_path)
+        return FileResponse(
+            index_path,
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+        )
     return JSONResponse(content={"status": "ok", "service": "BrainVision 3D Inference Engine"})
 
 
