@@ -9,6 +9,16 @@ __pycache__/
 *.so
 .pytest_cache/
 
+# Environment & Secrets
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.cert
+*.p12
+*.pfx
+
 # IDE / System
 .vscode/
 .idea/
