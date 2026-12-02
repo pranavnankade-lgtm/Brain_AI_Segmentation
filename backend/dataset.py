@@ -35,10 +35,57 @@ from monai.transforms import (
     RandFlipd,
     RandShiftIntensityd,
     RandScaleIntensityd,
+    RandAffined,
+    Rand3DElasticd,
+    RandGaussianNoised,
+    RandAdjustContrastd,
+    RandBiasFieldd,
     EnsureTyped,
     MapTransform
 )
 from monai.data import DataLoader, list_data_collate
+
+
+def resolve_dataset_dir(
+    cli_data_dir: Optional[str] = None,
+    config_raw_dir: Optional[str] = None
+) -> str:
+    """
+    Resolve the BraTS raw dataset directory according to precedence:
+      1. Explicit CLI argument (--data_dir)
+      2. Environment variable (BRATS_DIR)
+      3. Config entry (if specified, non-empty, and not null)
+
+    Raises a clear, actionable ValueError if neither environment variable nor CLI argument is supplied.
+    Raises FileNotFoundError if the resolved path does not exist on disk.
+    """
+    data_dir = None
+
+    # 1. CLI argument takes highest precedence
+    if cli_data_dir is not None and str(cli_data_dir).strip():
+        data_dir = str(cli_data_dir).strip()
+    # 2. BRATS_DIR environment variable
+    elif os.environ.get("BRATS_DIR", "").strip():
+        data_dir = os.environ.get("BRATS_DIR").strip()
+    # 3. Config fallback if specified and non-empty
+    elif config_raw_dir is not None and str(config_raw_dir).strip():
+        data_dir = str(config_raw_dir).strip()
+
+    if not data_dir:
+        raise ValueError(
+            "BraTS dataset directory not configured. Please supply the dataset path using the "
+            "--data_dir command-line argument or by setting the BRATS_DIR environment variable "
+            "(e.g. export BRATS_DIR=/path/to/BraTS2020 or set BRATS_DIR=C:\\path\\to\\BraTS2020)."
+        )
+
+    resolved_path = os.path.abspath(data_dir)
+    if not os.path.exists(resolved_path):
+        raise FileNotFoundError(
+            f"Specified BraTS dataset directory does not exist: '{resolved_path}'. "
+            "Please verify the path passed via --data_dir or BRATS_DIR."
+        )
+
+    return resolved_path
 
 
 def raw_to_model_labels(seg: np.ndarray) -> np.ndarray:
@@ -204,7 +251,7 @@ def region_to_multiclass_mask(
     pred_3ch: Union[torch.Tensor, np.ndarray],
     threshold: float = 0.5
 ) -> np.ndarray:
-    """
+    r"""
     Invert model predicted 3-region channels back to official BraTS raw labels:
       WT (Whole Tumor) : channel 0
       TC (Tumor Core)  : channel 1
@@ -304,19 +351,37 @@ class BraTSDataset(Dataset):
 
 
 def get_brats_transforms(
-    patch_size: Tuple[int, int, int] = (96, 96, 96),
+    patch_size: Tuple[int, int, int] = (64, 64, 64),
     is_training: bool = True,
     pos_sample_ratio: float = 0.67,
-    num_samples: int = 1
+    num_samples: int = 1,
+    aug_config: Optional[Dict] = None
 ) -> Compose:
     """
     Build MONAI Compose transforms pipeline for BraTS 2020.
 
+    Epoch Length and Sampling Calculation:
+    --------------------------------------
+    When training on N_train patients with `crops_per_patient = K` (num_samples=K)
+    and DataLoader batch_size B:
+      - Each patient volume yields K 3D patches per epoch.
+      - Total training samples drawn per epoch = N_train * K.
+      - Number of DataLoader batches per epoch = ceil(N_train / B).
+      - Effective batch size with gradient accumulation G = B * G.
+      - Number of optimizer updates per epoch = ceil(ceil(N_train / B) / G).
+
+    Augmentation Safety:
+    --------------------
+    Spatial transforms (RandAffined, Rand3DElasticd) use mode=["bilinear", "nearest"]
+    so segmentation masks are nearest-neighbor interpolated, strictly preserving integer labels {0, 1, 2, 3}.
+    Intensity transforms (noise, contrast, bias field) are applied strictly to 'image', never 'seg'.
+
     Args:
-        patch_size: 3D patch dimensions (default: 96^3, configurable to 128^3)
+        patch_size: 3D patch dimensions (default: 64^3)
         is_training: If True, applies random foreground crops and augmentations
         pos_sample_ratio: Ratio for tumor-containing patch oversampling (0.67 = 2:1 ratio)
-        num_samples: Number of patches extracted per volume per pass
+        num_samples: Number of patches extracted per volume (crops_per_patient)
+        aug_config: Optional dictionary configuring probabilities for MONAI augmentations.
 
     Returns:
         MONAI Compose pipeline.
@@ -324,7 +389,6 @@ def get_brats_transforms(
     spatial_size = tuple(patch_size)
 
     if is_training:
-        # Compute pos / neg ratio weights
         pos_weight = float(pos_sample_ratio)
         neg_weight = max(1e-4, 1.0 - pos_weight)
 
@@ -333,6 +397,7 @@ def get_brats_transforms(
             SpatialPadd(keys=["image", "seg"], spatial_size=spatial_size, mode="constant"),
 
             # 2. Random 3D patch crop biased towards foreground tumor voxels
+            # Note: num_samples configures crops_per_patient
             RandCropByPosNegLabeld(
                 keys=["image", "seg"],
                 label_key="seg",
@@ -343,24 +408,80 @@ def get_brats_transforms(
                 image_key="image",
                 image_threshold=0
             ),
-
-            # 3. Random 3D Flips across all spatial axes
-            RandFlipd(keys=["image", "seg"], prob=0.5, spatial_axis=0),
-            RandFlipd(keys=["image", "seg"], prob=0.5, spatial_axis=1),
-            RandFlipd(keys=["image", "seg"], prob=0.5, spatial_axis=2),
-
-            # 4. Light intensity augmentations (applied only to image, never to seg)
-            RandShiftIntensityd(keys=["image"], offsets=0.1, prob=0.5),
-            RandScaleIntensityd(keys=["image"], factors=0.1, prob=0.5),
-
-            # 5. Convert segmentation mask to 3 binary region channels (WT, TC, ET)
-            ConvertToBraTSTargetsd(keys=["seg"], target_key="target"),
-
-            # 6. Ensure PyTorch float tensors
-            EnsureTyped(keys=["image", "target", "seg"], dtype=torch.float32)
         ]
+
+        # Extract augmentation flags/probabilities
+        cfg = aug_config or {}
+        aug_enabled = cfg.get("enabled", True)
+
+        if aug_enabled:
+            # Spatial transforms: rotate +-15 degrees (~0.26 rad), scale 0.9 - 1.1
+            p_affine = cfg.get("rand_affine_prob", 0.2)
+            if p_affine > 0:
+                transforms.append(
+                    RandAffined(
+                        keys=["image", "seg"],
+                        prob=p_affine,
+                        rotate_range=(0.26, 0.26, 0.26),
+                        scale_range=(0.1, 0.1, 0.1),
+                        mode=["bilinear", "nearest"],
+                        padding_mode="border"
+                    )
+                )
+
+            # 3D Elastic deformation: sigma 5-7, magnitude 50-150
+            p_elastic = cfg.get("rand_elastic_prob", 0.0)
+            if p_elastic > 0:
+                transforms.append(
+                    Rand3DElasticd(
+                        keys=["image", "seg"],
+                        prob=p_elastic,
+                        sigma_range=(5, 7),
+                        magnitude_range=(50, 150),
+                        mode=["bilinear", "nearest"],
+                        padding_mode="border"
+                    )
+                )
+
+            # Random 3D Flips across all spatial axes
+            p_flip = cfg.get("rand_flip_prob", 0.5)
+            if p_flip > 0:
+                transforms.extend([
+                    RandFlipd(keys=["image", "seg"], prob=p_flip, spatial_axis=0),
+                    RandFlipd(keys=["image", "seg"], prob=p_flip, spatial_axis=1),
+                    RandFlipd(keys=["image", "seg"], prob=p_flip, spatial_axis=2),
+                ])
+
+            # Gaussian Noise (applied ONLY to image)
+            p_noise = cfg.get("rand_noise_prob", 0.15)
+            if p_noise > 0:
+                transforms.append(RandGaussianNoised(keys=["image"], prob=p_noise, std=0.1))
+
+            # Adjust Contrast / Gamma (applied ONLY to image)
+            p_contrast = cfg.get("rand_contrast_prob", 0.15)
+            if p_contrast > 0:
+                transforms.append(RandAdjustContrastd(keys=["image"], prob=p_contrast, gamma=(0.7, 1.5)))
+
+            # Bias Field (applied ONLY to image)
+            p_bias = cfg.get("rand_bias_field_prob", 0.0)
+            if p_bias > 0:
+                transforms.append(RandBiasFieldd(keys=["image"], prob=p_bias))
+
+            # Intensity shift & scale
+            p_shift = cfg.get("rand_shift_prob", 0.5)
+            if p_shift > 0:
+                transforms.append(RandShiftIntensityd(keys=["image"], offsets=0.1, prob=p_shift))
+
+            p_scale = cfg.get("rand_scale_prob", 0.5)
+            if p_scale > 0:
+                transforms.append(RandScaleIntensityd(keys=["image"], factors=0.1, prob=p_scale))
+
+        # Convert segmentation mask to 3 binary region channels (WT, TC, ET)
+        transforms.append(ConvertToBraTSTargetsd(keys=["seg"], target_key="target"))
+        transforms.append(EnsureTyped(keys=["image", "target", "seg"], dtype=torch.float32))
+
     else:
-        # Validation / Evaluation Pipeline
+        # Validation / Evaluation Pipeline: strictly deterministic (no random cropping, no augmentations)
         transforms = [
             SpatialPadd(keys=["image", "seg"], spatial_size=spatial_size, mode="constant"),
             ConvertToBraTSTargetsd(keys=["seg"], target_key="target"),
@@ -371,13 +492,15 @@ def get_brats_transforms(
 
 
 def get_brats_dataloaders(
-    config_path: str = "backend/config.yaml"
+    config_path: str = "backend/config.yaml",
+    data_dir: Optional[str] = None
 ) -> Tuple[DataLoader, DataLoader]:
     """
     Factory function to construct training and validation PyTorch DataLoaders.
 
     Args:
         config_path: Path to backend/config.yaml
+        data_dir: Optional override for raw dataset directory
 
     Returns:
         Tuple of (train_loader, val_loader)
@@ -386,15 +509,23 @@ def get_brats_dataloaders(
         cfg = yaml.safe_load(f)
 
     data_cfg = cfg.get("data", {})
+    # If data_dir or BRATS_DIR is provided, it can be resolved/validated
+    if data_dir or os.environ.get("BRATS_DIR"):
+        try:
+            resolve_dataset_dir(cli_data_dir=data_dir, config_raw_dir=data_cfg.get("raw_dir"))
+        except (ValueError, FileNotFoundError):
+            pass
     train_cfg = cfg.get("training", {})
 
     processed_dir = data_cfg.get("processed_dir", "backend/data/processed")
     split_file = data_cfg.get("split_file", "backend/data/split.json")
 
-    patch_size = tuple(train_cfg.get("patch_size", [96, 96, 96]))
+    patch_size = tuple(train_cfg.get("patch_size", [64, 64, 64]))
     batch_size = train_cfg.get("batch_size", 1)
     num_workers = train_cfg.get("num_workers", 0)  # 0 recommended on Windows
     pos_sample_ratio = train_cfg.get("pos_sample_ratio", 0.67)
+    crops_per_patient = train_cfg.get("crops_per_patient", 4)
+    aug_config = train_cfg.get("augmentation", None)
 
     if not os.path.exists(split_file):
         raise FileNotFoundError(
@@ -411,7 +542,8 @@ def get_brats_dataloaders(
         patch_size=patch_size,
         is_training=True,
         pos_sample_ratio=pos_sample_ratio,
-        num_samples=1
+        num_samples=crops_per_patient,
+        aug_config=aug_config
     )
     val_transforms = get_brats_transforms(
         patch_size=patch_size,

@@ -41,6 +41,7 @@ try:
         model_to_raw_labels,
         extract_brain_bbox
     )
+    from backend.postprocessing import postprocess_segmentation
 except ImportError:
     from models.unet3d import ResidualUNet3D, UNet3D
     from dataset import (
@@ -49,6 +50,7 @@ except ImportError:
         model_to_raw_labels,
         extract_brain_bbox
     )
+    from postprocessing import postprocess_segmentation
 
 
 def create_gaussian_weight_window(
@@ -112,18 +114,77 @@ class SlidingWindowInferer:
         else:
             self.out_channels = 3  # Default to BraTS 3-region target
 
+    def _sliding_window_pass(
+        self,
+        cropped_vol: np.ndarray,
+        d_steps: List[int],
+        h_steps: List[int],
+        w_steps: List[int],
+        pd: int,
+        ph: int,
+        pw: int,
+        cD: int,
+        cH: int,
+        cW: int
+    ) -> torch.Tensor:
+        """Execute a single sliding-window patch pass over the volume."""
+        prob_accum = torch.zeros((self.out_channels, cD, cH, cW), dtype=torch.float32, device=self.device)
+        count_accum = torch.zeros((1, cD, cH, cW), dtype=torch.float32, device=self.device)
+        weight = self.gaussian_weight.unsqueeze(0)  # Shape: (1, pd, ph, pw)
+
+        for d in d_steps:
+            for h in h_steps:
+                for w in w_steps:
+                    patch = cropped_vol[:, d:d+pd, h:h+ph, w:w+pw]
+                    patch_t = torch.from_numpy(patch).unsqueeze(0).to(self.device).float()
+
+                    if self.use_amp:
+                        with torch.amp.autocast("cuda"):
+                            logits = self.model(patch_t)
+                    else:
+                        logits = self.model(patch_t)
+
+                    # Compute patch probabilities
+                    if self.out_channels == 3:
+                        # 3-Region Model: Sigmoid per channel (WT, TC, ET)
+                        probs = torch.sigmoid(logits).squeeze(0)
+                    else:
+                        # 4-Class Model: Softmax across classes
+                        probs = F.softmax(logits, dim=1).squeeze(0)
+
+                    # Weighted accumulation
+                    prob_accum[:, d:d+pd, h:h+ph, w:w+pw] += probs * weight
+                    count_accum[:, d:d+pd, h:h+ph, w:w+pw] += weight
+
+        # Normalize accumulated probabilities
+        prob_accum /= torch.clamp(count_accum, min=1e-5)
+        return prob_accum
+
     @torch.no_grad()
     def predict_volume(
         self,
         volume_4ch: np.ndarray,
-        crop_to_brain: bool = True
+        crop_to_brain: bool = True,
+        tta: bool = False,
+        tta_flip_axes: Optional[List[Tuple[int, ...]]] = None,
+        postprocess: bool = False,
+        postprocess_kwargs: Optional[Dict] = None,
+        voxel_spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+        base_probs: Optional[np.ndarray] = None
     ) -> Tuple[np.ndarray, np.ndarray]:
         """
-        Run patch-based sliding window inference on 4-channel MRI volume.
+        Run patch-based sliding window inference on 4-channel MRI volume with optional TTA and postprocessing.
 
         Args:
             volume_4ch: Shape (4, D, H, W) float32 array (z-score normalized)
             crop_to_brain: If True, crops to non-zero brain bounding box first
+            tta: Whether to apply Test-Time Augmentation across 3D spatial flips
+            tta_flip_axes: Spatial axis tuples to flip along. Default: [(), (0,), (1,), (2,)]
+                           where 0=D (axial), 1=H (coronal), 2=W (sagittal).
+            postprocess: Whether to apply 3D connected-component filtering & ET relabelling
+            postprocess_kwargs: Keyword arguments passed to postprocess_segmentation
+            voxel_spacing: Physical voxel spacing in mm for physical volume conversion
+            base_probs: Optional precomputed unaugmented probability map to avoid re-evaluating identity pass
 
         Returns:
             pred_mask: Shape (D, H, W) uint8 array with BraTS raw labels (0, 1, 2, 4)
@@ -174,44 +235,53 @@ class SlidingWindowInferer:
         if len(w_steps) == 0 or w_steps[-1] != cW - pw:
             w_steps.append(max(0, cW - pw))
 
-        # Output accumulators on target device
-        prob_accum = torch.zeros((self.out_channels, cD, cH, cW), dtype=torch.float32, device=self.device)
-        count_accum = torch.zeros((1, cD, cH, cW), dtype=torch.float32, device=self.device)
-        weight = self.gaussian_weight.unsqueeze(0)  # Shape: (1, pd, ph, pw)
+        if not tta:
+            # Baseline single-pass inference (bit-for-bit exact original behavior)
+            prob_accum = self._sliding_window_pass(
+                cropped_vol, d_steps, h_steps, w_steps, pd, ph, pw, cD, cH, cW
+            )
+        else:
+            # Test-Time Augmentation across 3D spatial flip transformations
+            if tta_flip_axes is None:
+                # Standard 4-pass 3D spatial TTA: Identity, Axial(D=0), Coronal(H=1), Sagittal(W=2)
+                tta_flip_axes = [(), (0,), (1,), (2,)]
 
-        # Sliding window loop
-        for d in d_steps:
-            for h in h_steps:
-                for w in w_steps:
-                    patch = cropped_vol[:, d:d+pd, h:h+ph, w:w+pw]
-                    patch_t = torch.from_numpy(patch).unsqueeze(0).to(self.device).float()
+            total_probs = torch.zeros((self.out_channels, cD, cH, cW), dtype=torch.float32, device=self.device)
+            total_passes_count = len(tta_flip_axes)
 
-                    if self.use_amp:
-                        with torch.amp.autocast("cuda"):
-                            logits = self.model(patch_t)
-                    else:
-                        logits = self.model(patch_t)
+            # If base_probs was supplied, reuse the identity pass
+            if base_probs is not None:
+                base_t = torch.from_numpy(base_probs[:, s_d, s_h, s_w]).to(self.device).float()
+                if pad_d > 0 or pad_h > 0 or pad_w > 0:
+                    base_t = F.pad(base_t, (0, pad_w, 0, pad_h, 0, pad_d))
+                total_probs += base_t
+                exec_axes = [ax for ax in tta_flip_axes if len(ax) > 0]
+            else:
+                exec_axes = tta_flip_axes
 
-                    # Compute patch probabilities
-                    if self.out_channels == 3:
-                        # 3-Region Model: Sigmoid per channel (WT, TC, ET)
-                        probs = torch.sigmoid(logits).squeeze(0)
-                    else:
-                        # 4-Class Model: Softmax across classes
-                        probs = F.softmax(logits, dim=1).squeeze(0)
+            for s_axes in exec_axes:
+                if len(s_axes) > 0:
+                    arr_axes = tuple(ax + 1 for ax in s_axes)
+                    vol_flipped = np.ascontiguousarray(np.flip(cropped_vol, axis=arr_axes))
+                else:
+                    vol_flipped = cropped_vol
 
-                    # Weighted accumulation
-                    prob_accum[:, d:d+pd, h:h+ph, w:w+pw] += probs * weight
-                    count_accum[:, d:d+pd, h:h+ph, w:w+pw] += weight
+                pass_prob = self._sliding_window_pass(
+                    vol_flipped, d_steps, h_steps, w_steps, pd, ph, pw, cD, cH, cW
+                )
 
-        # Normalize accumulated probabilities
-        prob_accum /= torch.clamp(count_accum, min=1e-5)
+                if len(s_axes) > 0:
+                    pass_prob = torch.flip(pass_prob, dims=tuple(ax + 1 for ax in s_axes))
+
+                total_probs += pass_prob
+
+            prob_accum = total_probs / max(1, total_passes_count)
 
         # Remove padding if added
         if pad_d > 0 or pad_h > 0 or pad_w > 0:
             prob_accum = prob_accum[:, :cD - pad_d, :cH - pad_h, :cW - pad_w]
 
-        # Put back into full volume shape
+        # Put back into full volume shape preserving original MRI coordinates
         full_probs = torch.zeros((self.out_channels, D, H, W), dtype=torch.float32, device=self.device)
         full_probs[:, s_d, s_h, s_w] = prob_accum
 
@@ -222,52 +292,132 @@ class SlidingWindowInferer:
             pred_classes = torch.argmax(full_probs, dim=0).cpu().numpy().astype(np.uint8)
             raw_pred_mask = model_to_raw_labels(pred_classes)
 
+        # Optional 3D connected-component postprocessing & ET relabelling
+        if postprocess:
+            pp_args = dict(postprocess_kwargs or {})
+            raw_pred_mask = postprocess_segmentation(
+                raw_pred_mask,
+                voxel_spacing=voxel_spacing,
+                **pp_args
+            )
+
         pred_probs_np = full_probs.cpu().numpy()
         return raw_pred_mask, pred_probs_np
 
+    @torch.no_grad()
+    def predict_volume_tta(
+        self,
+        volume_4ch: np.ndarray,
+        crop_to_brain: bool = True,
+        flip_axes: Optional[List[Tuple[int, ...]]] = None,
+        postprocess: bool = False,
+        postprocess_kwargs: Optional[Dict] = None,
+        voxel_spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0)
+    ) -> Tuple[np.ndarray, np.ndarray, float]:
+        """
+        Run Test-Time Augmentation (TTA) inference across spatial flip transformations.
+
+        Returns:
+            pred_mask: Shape (D, H, W) uint8 array with BraTS raw labels (0, 1, 2, 4)
+            pred_probs: Shape (C, D, H, W) float32 probability map (averaged across TTA passes)
+            tta_duration_sec: Execution duration in seconds for all TTA passes
+        """
+        t0 = time.perf_counter()
+        pred_mask, pred_probs = self.predict_volume(
+            volume_4ch,
+            crop_to_brain=crop_to_brain,
+            tta=True,
+            tta_flip_axes=flip_axes,
+            postprocess=postprocess,
+            postprocess_kwargs=postprocess_kwargs,
+            voxel_spacing=voxel_spacing
+        )
+        if "cuda" in str(self.device):
+            torch.cuda.synchronize()
+        duration = time.perf_counter() - t0
+        return pred_mask, pred_probs, duration
+
 
 def load_inferer(
-    checkpoint_path: str = "backend/checkpoints/best_model.pth",
-    patch_size: Tuple[int, int, int] = (96, 96, 96),
+    checkpoint_path: Optional[str] = None,
+    patch_size: Tuple[int, int, int] = (64, 64, 64),
     overlap: float = 0.5,
     threshold: float = 0.5,
     device: Optional[str] = None
 ) -> SlidingWindowInferer:
     """
-    Construct SlidingWindowInferer loaded with trained model weights.
+    Construct SlidingWindowInferer strictly loaded with genuine trained model weights.
+    Prioritizes real_brats_run_001/best_model.pth or BRAINVISION_CHECKPOINT_PATH.
+    Never silently falls back to untrained weights or fake predictions.
     """
     target_device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
 
-    if os.path.exists(checkpoint_path):
-        ckpt = torch.load(checkpoint_path, map_location=target_device)
-        state_dict = ckpt.get("model_state_dict", ckpt)
+    candidate_paths: List[str] = []
+    if checkpoint_path:
+        candidate_paths.append(checkpoint_path)
+    env_ckpt = os.getenv("BRAINVISION_CHECKPOINT_PATH")
+    if env_ckpt:
+        candidate_paths.append(env_ckpt)
 
-        # Detect out_channels from weights
-        if "out_conv.weight" in state_dict:
-            out_channels = state_dict["out_conv.weight"].shape[0]
-        else:
-            out_channels = 3
+    candidate_paths.extend([
+        os.path.join(ROOT_DIR, "backend", "checkpoints", "real_brats_run_001", "best_model.pth"),
+        os.path.join(ROOT_DIR, "backend", "checkpoints", "best_model.pth"),
+        os.path.join(SCRIPT_DIR, "checkpoints", "real_brats_run_001", "best_model.pth"),
+        os.path.join(SCRIPT_DIR, "checkpoints", "best_model.pth"),
+    ])
 
-        base_filters = ckpt.get("base_filters", 16)
-        model = ResidualUNet3D(
-            in_channels=4,
-            out_channels=out_channels,
-            base_filters=base_filters
+    resolved_path: Optional[str] = None
+    for cp in candidate_paths:
+        if cp and os.path.isfile(cp):
+            resolved_path = os.path.abspath(cp)
+            break
+
+    if not resolved_path:
+        raise FileNotFoundError(
+            f"No genuine trained checkpoint found. Checked candidate paths: {candidate_paths}. "
+            "Untrained weight fallback and synthetic fallback are strictly prohibited."
         )
-        model.load_state_dict(state_dict)
-        print(f"Loaded trained checkpoint from '{checkpoint_path}' (out_channels={out_channels}).")
+
+    ckpt = torch.load(resolved_path, map_location=target_device, weights_only=False)
+    state_dict = ckpt.get("model_state_dict", ckpt)
+
+    if not isinstance(state_dict, dict) or len(state_dict) == 0:
+        raise ValueError(f"Checkpoint at '{resolved_path}' contains empty or invalid state_dict.")
+
+    # Detect out_channels from weights
+    if "out_conv.weight" in state_dict:
+        out_channels = state_dict["out_conv.weight"].shape[0]
     else:
-        print(f"Warning: Checkpoint '{checkpoint_path}' not found. Initializing untrained ResidualUNet3D.")
-        model = ResidualUNet3D(in_channels=4, out_channels=3, base_filters=16)
+        out_channels = 3
+
+    base_filters = ckpt.get("base_filters", 16)
+    ckpt_patch_size = tuple(ckpt.get("patch_size", patch_size))
+
+    model = ResidualUNet3D(
+        in_channels=4,
+        out_channels=out_channels,
+        base_filters=base_filters
+    )
+    # Strict loading to guarantee weight compatibility
+    load_result = model.load_state_dict(state_dict, strict=True)
+    if load_result.missing_keys:
+        raise RuntimeError(f"Missing keys in checkpoint '{resolved_path}': {load_result.missing_keys}")
+    if load_result.unexpected_keys:
+        raise RuntimeError(f"Unexpected keys in checkpoint '{resolved_path}': {load_result.unexpected_keys}")
+
+    model.eval()
 
     inferer = SlidingWindowInferer(
         model=model,
-        patch_size=patch_size,
+        patch_size=ckpt_patch_size,
         overlap=overlap,
         threshold=threshold,
         device=target_device,
         use_amp=("cuda" in str(target_device))
     )
+    inferer.has_trained_weights = True
+    inferer.checkpoint_path = resolved_path
+    print(f"[BrainVision Inference] Loaded genuine trained checkpoint from '{resolved_path}' (out_channels={out_channels}, patch_size={ckpt_patch_size}) on {target_device}.")
     return inferer
 
 
@@ -389,16 +539,24 @@ def segment_modalities(
     modality_files: Dict[str, str],
     checkpoint_path: str = "backend/checkpoints/best_model.pth",
     output_nifti_path: Optional[str] = None,
-    device: Optional[str] = None
+    device: Optional[str] = None,
+    postprocess: bool = False,
+    tta: bool = False,
+    postprocess_kwargs: Optional[Dict] = None,
+    tta_flip_axes: Optional[List[Tuple[int, ...]]] = None
 ) -> Tuple[np.ndarray, Dict, nib.Nifti1Image]:
     """
-    End-to-end multi-modal inference pipeline from NIfTI file paths.
+    End-to-end multi-modal inference pipeline from NIfTI file paths with optional TTA and postprocessing.
 
     Args:
         modality_files: Dict mapping 'flair', 't1', 't1ce', 't2' to file paths.
         checkpoint_path: Path to best_model.pth checkpoint.
         output_nifti_path: Optional path to save resulting .nii.gz.
         device: 'cuda' or 'cpu'.
+        postprocess: Whether to apply 3D connected component filtering & ET relabelling.
+        tta: Whether to apply Test-Time Augmentation across 3D spatial flips.
+        postprocess_kwargs: Optional dict of arguments for postprocess_segmentation.
+        tta_flip_axes: Optional list of spatial axis tuples for TTA.
 
     Returns:
         Tuple of (pred_mask, volumetrics_dict, nifti_image)
@@ -427,7 +585,15 @@ def segment_modalities(
     volume_4ch = np.stack(loaded, axis=0)  # Shape: (4, D, H, W)
 
     inferer = load_inferer(checkpoint_path=checkpoint_path, device=device)
-    pred_mask, _ = inferer.predict_volume(volume_4ch, crop_to_brain=True)
+    pred_mask, _ = inferer.predict_volume(
+        volume_4ch,
+        crop_to_brain=True,
+        tta=tta,
+        tta_flip_axes=tta_flip_axes,
+        postprocess=postprocess,
+        postprocess_kwargs=postprocess_kwargs,
+        voxel_spacing=zooms
+    )
 
     volumetrics = compute_volumetrics(pred_mask, voxel_spacing=zooms, affine=affine)
     nifti_img = nib.Nifti1Image(pred_mask.astype(np.uint8), affine, header)
@@ -451,6 +617,18 @@ def main():
     parser.add_argument("--output", type=str, default="backend/data/output/prediction_seg.nii.gz",
                         help="Output path for segmentation .nii.gz")
     parser.add_argument("--device", type=str, default="auto", help="'cuda', 'cpu', or 'auto'")
+    parser.add_argument("--postprocess", action="store_true", default=False,
+                        help="Enable 3D connected-component postprocessing and ET relabelling")
+    parser.add_argument("--tta", action="store_true", default=False,
+                        help="Enable Test-Time Augmentation (TTA) with 3D spatial flips")
+    parser.add_argument("--relabel_et", action="store_true", default=False,
+                        help="Enable relabelling of sub-threshold ET components to NCR")
+    parser.add_argument("--min_vol_wt", type=float, default=None,
+                        help="Minimum volume threshold for WT in mm³")
+    parser.add_argument("--min_vol_tc", type=float, default=None,
+                        help="Minimum volume threshold for TC in mm³")
+    parser.add_argument("--min_vol_et", type=float, default=None,
+                        help="Minimum volume threshold for ET in mm³")
     args = parser.parse_args()
 
     files = {}
@@ -485,15 +663,26 @@ def main():
     print("=" * 68)
     for m in ["flair", "t1", "t1ce", "t2"]:
         print(f"  {m.upper():<6}: {files[m]}")
-    print(f"  Checkpoint: {args.checkpoint}")
+    print(f"  Checkpoint  : {args.checkpoint}")
+    print(f"  Postprocess : {args.postprocess}")
+    print(f"  TTA         : {args.tta}")
     print("-" * 68)
+
+    pp_kwargs = {}
+    if args.min_vol_wt is not None: pp_kwargs["min_vol_wt_mm3"] = args.min_vol_wt
+    if args.min_vol_tc is not None: pp_kwargs["min_vol_tc_mm3"] = args.min_vol_tc
+    if args.min_vol_et is not None: pp_kwargs["min_vol_et_mm3"] = args.min_vol_et
+    if args.relabel_et: pp_kwargs["relabel_et"] = True
 
     t0 = time.time()
     mask, metrics, _ = segment_modalities(
         files,
         checkpoint_path=args.checkpoint,
         output_nifti_path=args.output,
-        device=None if args.device == "auto" else args.device
+        device=None if args.device == "auto" else args.device,
+        postprocess=args.postprocess,
+        tta=args.tta,
+        postprocess_kwargs=pp_kwargs if pp_kwargs else None
     )
     t_elapsed = time.time() - t0
 

@@ -229,6 +229,22 @@ window.UploadManager = (function() {
     const errorBanner = document.getElementById('error-banner');
     if (errorBanner) errorBanner.classList.add('hidden');
 
+    // Invalidate any previous segmentation results when loading a new scan
+    if (window.AppState && typeof window.AppState.clearSegmentation === 'function') {
+      window.AppState.clearSegmentation();
+    }
+
+    // Enforce 500 MB upload size limit per file
+    const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
+    for (const f of files) {
+      if (f.size > MAX_FILE_SIZE) {
+        window.AppState.setState(window.AppState.STATES.ERROR, {
+          errorMessage: `Upload rejected: "${f.name}" (${(f.size / (1024 * 1024)).toFixed(1)} MB) exceeds the 500 MB upload size limit.`
+        });
+        return;
+      }
+    }
+
     const isNii = (name) => {
       const n = name.toLowerCase();
       return n.endsWith('.nii') || n.endsWith('.nii.gz') || n.endsWith('.gz');
@@ -298,6 +314,14 @@ window.UploadManager = (function() {
   }
 
   async function loadSampleNifti() {
+    // Clear any previous error banner and prior segmentation results
+    const errorBanner = document.getElementById('error-banner');
+    if (errorBanner) errorBanner.classList.add('hidden');
+
+    if (window.AppState && typeof window.AppState.clearSegmentation === 'function') {
+      window.AppState.clearSegmentation();
+    }
+
     window.AppState.setState(window.AppState.STATES.LOADING, {
       fileName: 'mni152.nii.gz',
       fileSize: '4.13 MB'

@@ -29,6 +29,11 @@ import numpy as np
 import nibabel as nib
 from tqdm import tqdm
 
+try:
+    from backend.dataset import resolve_dataset_dir
+except ImportError:
+    from dataset import resolve_dataset_dir
+
 
 def setup_logger(log_file: str) -> logging.Logger:
     """Configure file and console logging."""
@@ -71,7 +76,7 @@ def find_modality_file(patient_dir: str, modality: str) -> Optional[str]:
     elif mod_lower == "flair":
         pattern = re.compile(r".*_flair\.nii(?:\.gz)?$", re.IGNORECASE)
     elif mod_lower == "seg":
-        pattern = re.compile(r".*_(?:seg|mask)\.nii(?:\.gz)?$", re.IGNORECASE)
+        pattern = re.compile(r".*_(?:seg|mask|segm)\.nii(?:\.gz)?$", re.IGNORECASE)
     else:
         pattern = re.compile(rf".*_{mod_lower}\.nii(?:\.gz)?$", re.IGNORECASE)
 
@@ -358,14 +363,15 @@ def run_preprocessing(
     config_path: str = "backend/config.yaml",
     max_patients: Optional[int] = None,
     force: bool = False,
-    num_workers: int = 4
+    num_workers: int = 4,
+    data_dir: Optional[str] = None
 ):
     """Main preprocessing execution function."""
     with open(config_path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
     data_cfg = cfg.get("data", {})
-    raw_dir = data_cfg.get("raw_dir")
+    raw_dir = resolve_dataset_dir(cli_data_dir=data_dir, config_raw_dir=data_cfg.get("raw_dir"))
     processed_dir = data_cfg.get("processed_dir", "backend/data/processed")
     split_file = data_cfg.get("split_file", "backend/data/split.json")
     modalities = data_cfg.get("modalities", ["flair", "t1", "t1ce", "t2"])
@@ -457,9 +463,16 @@ def run_preprocessing(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="BraTS 2020 Data Preprocessing Pipeline")
     parser.add_argument("--config", type=str, default="backend/config.yaml", help="Path to config.yaml")
+    parser.add_argument("--data_dir", type=str, default=None, help="Path to raw BraTS dataset directory (overrides BRATS_DIR env var)")
     parser.add_argument("--max_patients", type=int, default=None, help="Process up to N patients (for testing)")
     parser.add_argument("--force", action="store_true", help="Force re-processing of already processed .npz files")
     parser.add_argument("--num_workers", type=int, default=4, help="Number of worker threads (default: 4)")
     args = parser.parse_args()
 
-    run_preprocessing(config_path=args.config, max_patients=args.max_patients, force=args.force, num_workers=args.num_workers)
+    run_preprocessing(
+        config_path=args.config,
+        max_patients=args.max_patients,
+        force=args.force,
+        num_workers=args.num_workers,
+        data_dir=args.data_dir
+    )
