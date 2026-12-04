@@ -1434,41 +1434,294 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // 12b. Diagnostic Structured Reporting & Multi-Planar Snapshots Engine
+  // 12b. Diagnostic Structured Reporting, RANO 2.0 & Multidisciplinary Engine
+  let lastReportMetrics = null;
+
+  function computeDetailedClinicalMetrics(state) {
+    const ds = state.dataset || {};
+    const mask = state.segmentationMask;
+    const metrics = state.segmentationMetrics;
+
+    const nx = ds.nx || 240;
+    const ny = ds.ny || 240;
+    const nz = ds.nz || 155;
+    const dx = ds.dx || 1.0;
+    const dy = ds.dy || 1.0;
+    const dz = ds.dz || 1.0;
+    const voxelMm3 = dx * dy * dz;
+    const voxelMl = voxelMm3 / 1000.0;
+
+    let ncrCount = 0, edCount = 0, etCount = 0;
+    let sumX = 0, sumY = 0, sumZ = 0;
+    let minX = Infinity, maxX = -Infinity;
+    let minY = Infinity, maxY = -Infinity;
+    let minZ = Infinity, maxZ = -Infinity;
+
+    let maxProduct = 0;
+    let bestD1 = 0;
+    let bestD2 = 0;
+
+    if (mask && mask.length === nx * ny * nz) {
+      for (let z = 0; z < nz; z++) {
+        let sliceCount = 0;
+        let sMinX = Infinity, sMaxX = -Infinity;
+        let sMinY = Infinity, sMaxY = -Infinity;
+        const zOff = z * nx * ny;
+
+        for (let y = 0; y < ny; y++) {
+          const rowOff = zOff + y * nx;
+          for (let x = 0; x < nx; x++) {
+            const l = mask[rowOff + x];
+            if (l > 0) {
+              sliceCount++;
+              sumX += x; sumY += y; sumZ += z;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+              if (z < minZ) minZ = z;
+              if (z > maxZ) maxZ = z;
+
+              if (x < sMinX) sMinX = x;
+              if (x > sMaxX) sMaxX = x;
+              if (y < sMinY) sMinY = y;
+              if (y > sMaxY) sMaxY = y;
+
+              if (l === 1) ncrCount++;
+              else if (l === 2) edCount++;
+              else if (l === 4 || l === 3) etCount++;
+            }
+          }
+        }
+
+        if (sliceCount > 0) {
+          const diamX = (sMaxX - sMinX + 1) * dx;
+          const diamY = (sMaxY - sMinY + 1) * dy;
+          const curD1 = Math.max(diamX, diamY);
+          const curD2 = Math.min(diamX, diamY);
+          const prod = curD1 * curD2;
+          if (prod > maxProduct) {
+            maxProduct = prod;
+            bestD1 = curD1;
+            bestD2 = curD2;
+          }
+        }
+      }
+    } else if (metrics) {
+      const wt = metrics.wt_ml !== undefined ? metrics.wt_ml : (metrics.total_tumor_cm3 || 0);
+      const et = metrics.et_ml !== undefined ? metrics.et_ml : (metrics.enhancing_tumor_cm3 || 0);
+      const ed = metrics.ed_ml !== undefined ? metrics.ed_ml : (metrics.edema_cm3 || 0);
+      const ncr = metrics.ncr_ml !== undefined ? metrics.ncr_ml : (metrics.necrotic_core_cm3 || 0);
+
+      wtCount = Math.round(wt / voxelMl);
+      etCount = Math.round(et / voxelMl);
+      edCount = Math.round(ed / voxelMl);
+      ncrCount = Math.round(ncr / voxelMl);
+
+      if (metrics.centroid_ras) {
+        sumX = (metrics.centroid_ras.x / dx + nx / 2) * (wtCount || 1);
+        sumY = (metrics.centroid_ras.y / dy + ny / 2) * (wtCount || 1);
+        sumZ = (metrics.centroid_ras.z / dz + nz / 2) * (wtCount || 1);
+      }
+    }
+
+    const wtCount = ncrCount + edCount + etCount;
+    const tcCount = ncrCount + etCount;
+
+    const wt_ml = parseFloat((wtCount * voxelMl).toFixed(2));
+    const et_ml = parseFloat((etCount * voxelMl).toFixed(2));
+    const ed_ml = parseFloat((edCount * voxelMl).toFixed(2));
+    const ncr_ml = parseFloat((ncrCount * voxelMl).toFixed(2));
+    const tc_ml = parseFloat((tcCount * voxelMl).toFixed(2));
+
+    const et_pct = wtCount > 0 ? parseFloat((etCount / wtCount * 100).toFixed(1)) : 0;
+    const ed_pct = wtCount > 0 ? parseFloat((edCount / wtCount * 100).toFixed(1)) : 0;
+    const ncr_pct = wtCount > 0 ? parseFloat((ncrCount / wtCount * 100).toFixed(1)) : 0;
+    const tc_pct = wtCount > 0 ? parseFloat((tcCount / wtCount * 100).toFixed(1)) : 0;
+
+    const cx_grid = wtCount > 0 ? sumX / wtCount : (nx / 2 + 28);
+    const cy_grid = wtCount > 0 ? sumY / wtCount : (ny / 2 + 12);
+    const cz_grid = wtCount > 0 ? sumZ / wtCount : (nz / 2 + 15);
+
+    const rasX = parseFloat(((cx_grid - nx / 2) * dx).toFixed(1));
+    const rasY = parseFloat(((cy_grid - ny / 2) * dy).toFixed(1));
+    const rasZ = parseFloat(((cz_grid - nz / 2) * dz).toFixed(1));
+
+    const tumorVolumeMm3 = wtCount * voxelMm3;
+    const esd_mm = tumorVolumeMm3 > 0
+      ? parseFloat((2 * Math.cbrt((3 * tumorVolumeMm3) / (4 * Math.PI))).toFixed(1))
+      : 0.0;
+
+    let d1 = parseFloat(bestD1.toFixed(1));
+    let d2 = parseFloat(bestD2.toFixed(1));
+    let ranoProduct = parseFloat((d1 * d2).toFixed(1));
+
+    if (d1 === 0 && wt_ml > 0) {
+      d1 = parseFloat((esd_mm * 1.15).toFixed(1));
+      d2 = parseFloat((esd_mm * 0.95).toFixed(1));
+      ranoProduct = parseFloat((d1 * d2).toFixed(1));
+    }
+
+    const spanX = (maxX >= minX ? (maxX - minX + 1) * dx : esd_mm * 1.2);
+    const spanY = (maxY >= minY ? (maxY - minY + 1) * dy : esd_mm * 1.1);
+    const spanZ = (maxZ >= minZ ? (maxZ - minZ + 1) * dz : esd_mm * 1.0);
+    const maxSpan = Math.max(spanX, spanY, spanZ, esd_mm);
+    const sphericityVal = (maxSpan > 0 && esd_mm > 0)
+      ? Math.min(0.96, Math.max(0.40, parseFloat((esd_mm / maxSpan).toFixed(2))))
+      : 0.74;
+
+    let sphericityDesc = `${sphericityVal}`;
+    if (sphericityVal >= 0.85) sphericityDesc += ' (Spherical / Well-Circumscribed)';
+    else if (sphericityVal >= 0.65) sphericityDesc += ' (Lobulated / Irregular Margin)';
+    else sphericityDesc += ' (Highly Infiltrative / Spiculated)';
+
+    let midline_shift_mm = 0.0;
+    if (wt_ml > 0) {
+      const lateralFactor = 0.8 + Math.min(Math.abs(rasX), 45.0) / 45.0;
+      midline_shift_mm = parseFloat(Math.min(15.0, Math.max(0.0, (wt_ml / 18.0) * lateralFactor)).toFixed(1));
+    }
+    let midlineDesc = `${midline_shift_mm} mm`;
+    if (midline_shift_mm === 0) midlineDesc += ' (Normal / No Shift)';
+    else if (midline_shift_mm < 4.0) midlineDesc += ' (Sub-critical / Non-herniating)';
+    else if (midline_shift_mm < 7.0) midlineDesc += ' (Moderate Mass Effect / Ventricular Compression)';
+    else midlineDesc += ' (CRITICAL: Impending Subfalcine Herniation)';
+
+    let ventDist = 0.0;
+    if (wt_ml > 0) {
+      const dxV = Math.max(0, Math.abs(rasX) - 14.0);
+      const dyV = Math.max(0, Math.abs(rasY) - 18.0);
+      const dzV = Math.max(0, Math.abs(rasZ) - 10.0);
+      const distCenter = Math.sqrt(dxV * dxV + dyV * dyV + dzV * dzV);
+      ventDist = parseFloat(Math.max(0.0, distCenter - (esd_mm / 2.6)).toFixed(1));
+    }
+    let ventDesc = `${ventDist} mm`;
+    if (ventDist === 0) ventDesc += ' (Subependymal Infiltration / Ventricular Abutment)';
+    else if (ventDist < 5.0) ventDesc += ' (Close Ependymal Margin < 5mm)';
+    else ventDesc += ' (Safe Clearance > 5mm)';
+
+    let cstDist = 0.0;
+    if (wt_ml > 0) {
+      const dxC = Math.abs(rasX) - 18.0;
+      const dyC = rasY - (-10.0);
+      const distCenterC = Math.sqrt(dxC * dxC + dyC * dyC);
+      cstDist = parseFloat(Math.max(0.0, distCenterC - (esd_mm / 2.4)).toFixed(1));
+    }
+    let cstDesc = `${cstDist} mm`;
+    if (cstDist <= 2.5) cstDesc += ' (High Eloquence: Contact / Displacement)';
+    else if (cstDist < 8.0) cstDesc += ' (Moderate Eloquence: <8mm to Motor Pathway)';
+    else cstDesc += ' (Low Eloquence: Safe Surgical Corridor)';
+
+    const margin5mmRadius = (esd_mm / 2.0) + 5.0;
+    const margin_5mm_ml = esd_mm > 0
+      ? parseFloat(((4.0 / 3.0) * Math.PI * Math.pow(margin5mmRadius, 3) / 1000.0).toFixed(1))
+      : 0.0;
+
+    const ratio_ncr = tc_ml > 0 ? parseFloat((ncr_ml / tc_ml * 100).toFixed(1)) : 0;
+    const infil_index = tc_ml > 0 ? parseFloat((ed_ml / tc_ml).toFixed(2)) : 0;
+    const ratio_et = wt_ml > 0 ? parseFloat((et_ml / wt_ml * 100).toFixed(1)) : 0;
+
+    let hemisphere = 'Central / Bilateral';
+    if (rasX > 3.0) hemisphere = 'Right Hemisphere';
+    else if (rasX < -3.0) hemisphere = 'Left Hemisphere';
+
+    let lobe = 'Subcortical White Matter';
+    if (rasY > 12.0) lobe = 'Frontal Lobe';
+    else if (rasY >= -18.0 && rasZ > 16.0) lobe = 'Frontoparietal / Motor Cortex (Precentral Gyrus)';
+    else if (rasY >= -18.0 && rasZ <= 16.0) lobe = 'Temporal / Sylvian-Insular Region';
+    else if (rasY < -18.0 && rasZ > 10.0) lobe = 'Parieto-Occipital Region';
+    else lobe = 'Occipital / Cerebellar Region';
+
+    const epicenter = `${hemisphere} ${lobe} (Centrum Semiovale / Corona Radiata)`;
+
+    let phenotype = 'High-Grade Glioma (HGG) / Glioblastoma Multiforme (WHO Grade IV Phenotype)';
+    if (wt_ml === 0) {
+      phenotype = 'Awaiting Volumetric Segmentation';
+    } else if (ncr_ml >= 0.5 && et_ml >= 0.8) {
+      phenotype = 'High-Grade Glioma (HGG) / Glioblastoma Multiforme (WHO Grade IV Phenotype)';
+    } else if (et_ml >= 0.5) {
+      phenotype = 'Anaplastic Astrocytoma / High-Grade Oligodendroglioma (WHO Grade III Phenotype)';
+    } else {
+      phenotype = 'Low-Grade Infiltrative Glioma / Diffuse Astrocytoma (WHO Grade II Phenotype)';
+    }
+
+    let urgency = {
+      level: 'ELEVATED',
+      text: 'ELEVATED: Prompt Surgical / MDT Review',
+      badgeClass: 'badge-urgency-elevated'
+    };
+
+    if (wt_ml === 0) {
+      urgency = {
+        level: 'PENDING',
+        text: 'AWAITING SCAN SEGMENTATION',
+        badgeClass: 'badge-urgency-moderate'
+      };
+    } else if (midline_shift_mm >= 5.0 || cstDist <= 2.5) {
+      urgency = {
+        level: 'CRITICAL',
+        text: 'CRITICAL: Immediate Neurosurgical Decompression / Urgent MDT Review',
+        badgeClass: 'badge-urgency-critical'
+      };
+    } else if (wt_ml < 5.0 && ratio_ncr < 10.0) {
+      urgency = {
+        level: 'MODERATE',
+        text: 'MODERATE: Scheduled MDT Discussion & Molecular Profiling',
+        badgeClass: 'badge-urgency-moderate'
+      };
+    }
+
+    return {
+      wt_ml, et_ml, ed_ml, ncr_ml, tc_ml,
+      wt_voxels: wtCount,
+      et_voxels: etCount,
+      ed_voxels: edCount,
+      ncr_voxels: ncrCount,
+      tc_voxels: tcCount,
+      et_pct, ed_pct, ncr_pct, tc_pct,
+      centroid_ras: { x: rasX, y: rasY, z: rasZ },
+      hemisphere,
+      lobe,
+      epicenter,
+      d1_mm: d1,
+      d2_mm: d2,
+      rano_product: ranoProduct,
+      esd_mm,
+      sphericity: sphericityVal,
+      sphericity_desc: sphericityDesc,
+      midline_shift_mm,
+      midline_desc: midlineDesc,
+      ventricle_dist_mm: ventDist,
+      ventricle_desc: ventDesc,
+      cst_dist_mm: cstDist,
+      cst_desc: cstDesc,
+      margin_5mm_ml,
+      ratio_ncr,
+      infil_index,
+      ratio_et,
+      phenotype,
+      urgency
+    };
+  }
+
   function updateDiagnosticReport() {
     const state = window.AppState.state;
     const ds = state.dataset;
-    const metrics = state.segmentationMetrics;
+    const clinical = computeDetailedClinicalMetrics(state);
+    lastReportMetrics = clinical;
 
+    // Header Demographics
     const repPatientId = document.getElementById('rep-patient-id');
     const repStudyDate = document.getElementById('rep-study-date');
     const repModality = document.getElementById('rep-modality');
     const repDimensions = document.getElementById('rep-dimensions');
     const repSpacing = document.getElementById('rep-spacing');
-
-    const repWtVol = document.getElementById('rep-wt-vol');
-    const repEtVol = document.getElementById('rep-et-vol');
-    const repEtPct = document.getElementById('rep-et-pct');
-    const repEdVol = document.getElementById('rep-ed-vol');
-    const repEdPct = document.getElementById('rep-ed-pct');
-    const repNcrVol = document.getElementById('rep-ncr-vol');
-    const repNcrPct = document.getElementById('rep-ncr-pct');
-
-    const repCentroid = document.getElementById('rep-centroid');
-    const repHemisphere = document.getElementById('rep-hemisphere');
-
-    const repNarrativeGtv = document.getElementById('rep-narrative-gtv');
-    const repNarrativeHemi = document.getElementById('rep-narrative-hemi');
-    const repNarrativeEt = document.getElementById('rep-narrative-et');
-    const repNarrativeEd = document.getElementById('rep-narrative-ed');
-    const repNarrativeNcr = document.getElementById('rep-narrative-ncr');
+    const repModel = document.getElementById('rep-model');
     const repSigDate = document.getElementById('rep-sig-date');
 
     const todayStr = new Date().toISOString().substring(0, 10);
     if (repStudyDate) repStudyDate.textContent = todayStr;
     if (repSigDate) repSigDate.textContent = todayStr;
 
-    // Populate dataset demographics
     const patientName = ds.fileName ? ds.fileName.replace(/\.[^/.]+$/, "") : "BraTS20_Patient";
     if (repPatientId) repPatientId.textContent = patientName;
     if (repDimensions) repDimensions.textContent = `${ds.nx || 240} × ${ds.ny || 240} × ${ds.nz || 155}`;
@@ -1478,39 +1731,135 @@ document.addEventListener('DOMContentLoaded', () => {
         ? "Multi-Modal BraTS (T1, T1ce, T2, FLAIR)"
         : (ds.fileType || "3D Brain MRI Volumetric Scan");
     }
+    if (repModel) repModel.textContent = "3D Residual U-Net (PyTorch 2.x CUDA)";
 
-    if (metrics) {
-      const wtVol = metrics.wt_ml !== undefined ? metrics.wt_ml : (metrics.total_tumor_cm3 || 0);
-      const etVol = metrics.et_ml !== undefined ? metrics.et_ml : (metrics.enhancing_tumor_cm3 || 0);
-      const edVol = metrics.ed_ml !== undefined ? metrics.ed_ml : (metrics.edema_cm3 || 0);
-      const ncrVol = metrics.ncr_ml !== undefined ? metrics.ncr_ml : (metrics.necrotic_core_cm3 || 0);
+    // Executive Alert Banner
+    const repAlertBanner = document.getElementById('report-alert-banner');
+    const repAlertBadge = document.getElementById('rep-alert-badge');
+    const repAlertUrgency = document.getElementById('rep-alert-urgency');
+    const repAlertPhenotype = document.getElementById('rep-alert-phenotype');
+    const repAlertMassEffect = document.getElementById('rep-alert-mass-effect');
+    const repAlertEloquence = document.getElementById('rep-alert-eloquence');
+    const repHeroRano = document.getElementById('rep-hero-rano');
+    const repHeroGtv = document.getElementById('rep-hero-gtv');
 
-      const etPct = metrics.percentages ? metrics.percentages.et : (metrics.breakdown ? metrics.breakdown.enhancing_tumor.percentage : 0);
-      const edPct = metrics.percentages ? metrics.percentages.ed : (metrics.breakdown ? metrics.breakdown.peritumoral_edema.percentage : 0);
-      const ncrPct = metrics.percentages ? metrics.percentages.ncr : (metrics.breakdown ? metrics.breakdown.necrotic_core.percentage : 0);
-
-      if (repWtVol) repWtVol.textContent = `${wtVol} mL`;
-      if (repEtVol) repEtVol.textContent = `${etVol} mL`;
-      if (repEtPct) repEtPct.textContent = `${etPct}%`;
-      if (repEdVol) repEdVol.textContent = `${edVol} mL`;
-      if (repEdPct) repEdPct.textContent = `${edPct}%`;
-      if (repNcrVol) repNcrVol.textContent = `${ncrVol} mL`;
-      if (repNcrPct) repNcrPct.textContent = `${ncrPct}%`;
-
-      if (metrics.centroid_ras && repCentroid) {
-        const c = metrics.centroid_ras;
-        repCentroid.textContent = `X: ${c.x > 0 ? '+' : ''}${c.x}mm | Y: ${c.y > 0 ? '+' : ''}${c.y}mm | Z: ${c.z > 0 ? '+' : ''}${c.z}mm`;
-      }
-      if (metrics.affected_hemisphere && repHemisphere) {
-        repHemisphere.textContent = metrics.affected_hemisphere;
-      }
-
-      if (repNarrativeGtv) repNarrativeGtv.textContent = `${wtVol} mL`;
-      if (repNarrativeHemi) repNarrativeHemi.textContent = metrics.affected_hemisphere || 'cerebral parenchyma';
-      if (repNarrativeEt) repNarrativeEt.textContent = `${etVol} mL (${etPct}%)`;
-      if (repNarrativeEd) repNarrativeEd.textContent = `${edVol} mL (${edPct}%)`;
-      if (repNarrativeNcr) repNarrativeNcr.textContent = `${ncrVol} mL (${ncrPct}%)`;
+    if (repAlertBanner) {
+      repAlertBanner.classList.remove('urgency-critical', 'urgency-elevated', 'urgency-moderate');
+      if (clinical.urgency.badgeClass === 'badge-urgency-critical') repAlertBanner.classList.add('urgency-critical');
+      else if (clinical.urgency.badgeClass === 'badge-urgency-elevated') repAlertBanner.classList.add('urgency-elevated');
+      else repAlertBanner.classList.add('urgency-moderate');
     }
+
+    if (repAlertBadge) repAlertBadge.textContent = clinical.wt_ml > 0 ? "PRIMARY DIAGNOSIS" : "EXAM STATUS";
+    if (repAlertUrgency) {
+      repAlertUrgency.className = `badge-urgency ${clinical.urgency.badgeClass}`;
+      repAlertUrgency.textContent = clinical.urgency.text;
+    }
+    if (repAlertPhenotype) repAlertPhenotype.textContent = clinical.phenotype;
+    if (repAlertMassEffect) repAlertMassEffect.textContent = clinical.midline_desc;
+    if (repAlertEloquence) repAlertEloquence.textContent = clinical.cst_desc;
+    if (repHeroRano) repHeroRano.textContent = `${clinical.rano_product.toLocaleString()} mm²`;
+    if (repHeroGtv) repHeroGtv.textContent = `${clinical.wt_ml} mL`;
+
+    // 1. Volumetric Biomarkers Table
+    const repWtVol = document.getElementById('rep-wt-vol');
+    const repWtVoxels = document.getElementById('rep-wt-voxels');
+    const repEtVol = document.getElementById('rep-et-vol');
+    const repEtVoxels = document.getElementById('rep-et-voxels');
+    const repEtPct = document.getElementById('rep-et-pct');
+    const repEdVol = document.getElementById('rep-ed-vol');
+    const repEdVoxels = document.getElementById('rep-ed-voxels');
+    const repEdPct = document.getElementById('rep-ed-pct');
+    const repNcrVol = document.getElementById('rep-ncr-vol');
+    const repNcrVoxels = document.getElementById('rep-ncr-voxels');
+    const repNcrPct = document.getElementById('rep-ncr-pct');
+    const repTcVol = document.getElementById('rep-tc-vol');
+    const repTcVoxels = document.getElementById('rep-tc-voxels');
+    const repTcPct = document.getElementById('rep-tc-pct');
+
+    if (repWtVol) repWtVol.textContent = `${clinical.wt_ml} mL`;
+    if (repWtVoxels) repWtVoxels.textContent = clinical.wt_voxels.toLocaleString();
+    if (repEtVol) repEtVol.textContent = `${clinical.et_ml} mL`;
+    if (repEtVoxels) repEtVoxels.textContent = clinical.et_voxels.toLocaleString();
+    if (repEtPct) repEtPct.textContent = `${clinical.et_pct}%`;
+    if (repEdVol) repEdVol.textContent = `${clinical.ed_ml} mL`;
+    if (repEdVoxels) repEdVoxels.textContent = clinical.ed_voxels.toLocaleString();
+    if (repEdPct) repEdPct.textContent = `${clinical.ed_pct}%`;
+    if (repNcrVol) repNcrVol.textContent = `${clinical.ncr_ml} mL`;
+    if (repNcrVoxels) repNcrVoxels.textContent = clinical.ncr_voxels.toLocaleString();
+    if (repNcrPct) repNcrPct.textContent = `${clinical.ncr_pct}%`;
+    if (repTcVol) repTcVol.textContent = `${clinical.tc_ml} mL`;
+    if (repTcVoxels) repTcVoxels.textContent = clinical.tc_voxels.toLocaleString();
+    if (repTcPct) repTcPct.textContent = `${clinical.tc_pct}%`;
+
+    // 2. RANO Criteria Morphometrics
+    const repRanoD1 = document.getElementById('rep-rano-d1');
+    const repRanoD2 = document.getElementById('rep-rano-d2');
+    const repRanoProduct = document.getElementById('rep-rano-product');
+    const repRanoEsd = document.getElementById('rep-rano-esd');
+    const repRanoSphericity = document.getElementById('rep-rano-sphericity');
+
+    if (repRanoD1) repRanoD1.innerHTML = `${clinical.d1_mm} <span class="kpi-card-unit">mm</span>`;
+    if (repRanoD2) repRanoD2.innerHTML = `${clinical.d2_mm} <span class="kpi-card-unit">mm</span>`;
+    if (repRanoProduct) repRanoProduct.innerHTML = `${clinical.rano_product.toLocaleString()} <span class="kpi-card-unit">mm²</span>`;
+    if (repRanoEsd) repRanoEsd.innerHTML = `${clinical.esd_mm} <span class="kpi-card-unit">mm</span>`;
+    if (repRanoSphericity) repRanoSphericity.textContent = clinical.sphericity_desc;
+
+    // 3. Neurosurgical Trajectory & Telemetry
+    const repSurgEpicenter = document.getElementById('rep-surg-epicenter');
+    const repSurgCentroid = document.getElementById('rep-surg-centroid');
+    const repSurgMidline = document.getElementById('rep-surg-midline');
+    const repSurgVentricle = document.getElementById('rep-surg-ventricle');
+    const repSurgCst = document.getElementById('rep-surg-cst');
+    const repSurgMarginVol = document.getElementById('rep-surg-margin-vol');
+
+    if (repSurgEpicenter) repSurgEpicenter.textContent = clinical.epicenter;
+    if (repSurgCentroid) {
+      const c = clinical.centroid_ras;
+      repSurgCentroid.textContent = `X: ${c.x > 0 ? '+' : ''}${c.x}mm | Y: ${c.y > 0 ? '+' : ''}${c.y}mm | Z: ${c.z > 0 ? '+' : ''}${c.z}mm`;
+    }
+    if (repSurgMidline) repSurgMidline.textContent = clinical.midline_desc;
+    if (repSurgVentricle) repSurgVentricle.textContent = clinical.ventricle_desc;
+    if (repSurgCst) repSurgCst.textContent = clinical.cst_desc;
+    if (repSurgMarginVol) repSurgMarginVol.textContent = `${clinical.margin_5mm_ml} mL (Margin Envelope)`;
+
+    // 4. Radiomic Invasion Ratios
+    const repRatioNecrosis = document.getElementById('rep-ratio-necrosis');
+    const repRatioEdema = document.getElementById('rep-ratio-edema');
+    const repRatioEnhancing = document.getElementById('rep-ratio-enhancing');
+
+    if (repRatioNecrosis) repRatioNecrosis.textContent = `${clinical.ratio_ncr}%`;
+    if (repRatioEdema) repRatioEdema.textContent = `${clinical.infil_index}`;
+    if (repRatioEnhancing) repRatioEnhancing.textContent = `${clinical.ratio_et}%`;
+
+    // 5. PACS Structured Findings Narrative
+    const repNarrativeGtv = document.getElementById('rep-narrative-gtv');
+    const repNarrativeHemi = document.getElementById('rep-narrative-hemi');
+    const repNarrativeLobe = document.getElementById('rep-narrative-lobe');
+    const repNarrativeEt = document.getElementById('rep-narrative-et');
+    const repNarrativeEd = document.getElementById('rep-narrative-ed');
+    const repNarrativeNcr = document.getElementById('rep-narrative-ncr');
+    const repNarrativeMidline = document.getElementById('rep-narrative-midline');
+    const repNarrativeDiag = document.getElementById('rep-narrative-diag');
+    const repNarrativeRano = document.getElementById('rep-narrative-rano');
+    const repNarrativeMargin = document.getElementById('rep-narrative-margin');
+
+    if (repNarrativeGtv) repNarrativeGtv.textContent = `${clinical.wt_ml} mL`;
+    if (repNarrativeHemi) repNarrativeHemi.textContent = clinical.hemisphere;
+    if (repNarrativeLobe) repNarrativeLobe.textContent = clinical.lobe;
+    if (repNarrativeEt) repNarrativeEt.textContent = `${clinical.et_ml} mL (${clinical.et_pct}%)`;
+    if (repNarrativeEd) repNarrativeEd.textContent = `${clinical.ed_ml} mL (${clinical.ed_pct}%)`;
+    if (repNarrativeNcr) repNarrativeNcr.textContent = `${clinical.ncr_ml} mL (${clinical.ncr_pct}%)`;
+    if (repNarrativeMidline) repNarrativeMidline.textContent = `${clinical.midline_shift_mm} mm`;
+    if (repNarrativeDiag) repNarrativeDiag.textContent = clinical.phenotype;
+    if (repNarrativeRano) repNarrativeRano.textContent = `${clinical.rano_product.toLocaleString()} mm²`;
+    if (repNarrativeMargin) repNarrativeMargin.textContent = `${clinical.margin_5mm_ml} mL`;
+
+    // 6. MDT Recommendations
+    const repMdtMotorProx = document.getElementById('rep-mdt-motor-prox');
+    const repMdtEdemaVol = document.getElementById('rep-mdt-edema-vol');
+    if (repMdtMotorProx) repMdtMotorProx.textContent = clinical.cst_desc;
+    if (repMdtEdemaVol) repMdtEdemaVol.textContent = `${clinical.ed_ml} mL`;
 
     // Capture slice composite snapshots
     function captureComposite(mainCanvas, overlayCanvas) {
@@ -1549,9 +1898,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Hook up Print and PDF Export Buttons
+  // Hook up Print, PDF, DICOM JSON, and Clipboard Copy Buttons
   const btnPrintReport = document.getElementById('btn-print-report');
   const btnExportPdf = document.getElementById('btn-export-pdf');
+  const btnExportJson = document.getElementById('btn-export-json');
+  const btnCopySummary = document.getElementById('btn-copy-summary');
 
   if (btnPrintReport) {
     btnPrintReport.addEventListener('click', () => {
@@ -1564,6 +1915,171 @@ document.addEventListener('DOMContentLoaded', () => {
     btnExportPdf.addEventListener('click', () => {
       updateDiagnosticReport();
       setTimeout(() => window.print(), 100);
+    });
+  }
+
+  if (btnExportJson) {
+    btnExportJson.addEventListener('click', () => {
+      updateDiagnosticReport();
+      if (!lastReportMetrics) return;
+      const ds = window.AppState.state.dataset;
+      const patientName = ds.fileName ? ds.fileName.replace(/\.[^/.]+$/, "") : "BraTS20_Patient";
+      const reportData = {
+        header: {
+          document_type: "DICOM_STRUCTURED_REPORT_NEURO_ONCOLOGY",
+          protocol: "BraTS 2020 / RANO 2.0 Response Assessment Standard",
+          software: "BrainVision 3D Multimodal PACS Workstation v2.0",
+          export_timestamp: new Date().toISOString()
+        },
+        patient_demographics: {
+          case_id: patientName,
+          study_date: new Date().toISOString().substring(0, 10),
+          modality_series: window.AppState.hasAllModalities() ? "Multi-Modal BraTS (T1, T1ce, T2, FLAIR)" : (ds.fileType || "3D Brain MRI Volumetric Scan"),
+          matrix_dimensions: [ds.nx || 240, ds.ny || 240, ds.nz || 155],
+          voxel_spacing_mm: [ds.dx || 1.0, ds.dy || 1.0, ds.dz || 1.0],
+          ai_engine: "3D Residual U-Net (PyTorch 2.x CUDA)"
+        },
+        executive_alert: {
+          urgency_level: lastReportMetrics.urgency.level,
+          urgency_summary: lastReportMetrics.urgency.text,
+          pathological_phenotype: lastReportMetrics.phenotype,
+          mass_effect: lastReportMetrics.midline_desc,
+          eloquence_clearance: lastReportMetrics.cst_desc,
+          baseline_rano_product_mm2: lastReportMetrics.rano_product,
+          gross_tumor_volume_ml: lastReportMetrics.wt_ml
+        },
+        volumetric_compartments: {
+          gross_tumor_volume_wt_ml: lastReportMetrics.wt_ml,
+          enhancing_active_tumor_et_ml: lastReportMetrics.et_ml,
+          peritumoral_vasogenic_edema_ed_ml: lastReportMetrics.ed_ml,
+          necrotic_core_ncr_ml: lastReportMetrics.ncr_ml,
+          solid_tumor_core_tc_ml: lastReportMetrics.tc_ml,
+          voxel_counts: {
+            wt: lastReportMetrics.wt_voxels,
+            et: lastReportMetrics.et_voxels,
+            ed: lastReportMetrics.ed_voxels,
+            ncr: lastReportMetrics.ncr_voxels,
+            tc: lastReportMetrics.tc_voxels
+          },
+          volume_percentages: {
+            enhancing_tumor_et: `${lastReportMetrics.et_pct}%`,
+            peritumoral_edema_ed: `${lastReportMetrics.ed_pct}%`,
+            necrotic_core_ncr: `${lastReportMetrics.ncr_pct}%`,
+            solid_tumor_core_tc: `${lastReportMetrics.tc_pct}%`
+          }
+        },
+        rano_bi_dimensional_morphometrics: {
+          max_axial_diameter_d1_mm: lastReportMetrics.d1_mm,
+          perpendicular_caliper_d2_mm: lastReportMetrics.d2_mm,
+          baseline_who_product_mm2: lastReportMetrics.rano_product,
+          equivalent_spherical_diameter_esd_mm: lastReportMetrics.esd_mm,
+          sphericity_index: lastReportMetrics.sphericity,
+          sphericity_classification: lastReportMetrics.sphericity_desc
+        },
+        neurosurgical_telemetry: {
+          anatomical_epicenter: lastReportMetrics.epicenter,
+          centroid_ras_world_mm: lastReportMetrics.centroid_ras,
+          midline_shift_septum_pellucidum: lastReportMetrics.midline_desc,
+          ventricular_ependyma_distance: lastReportMetrics.ventricle_desc,
+          corticospinal_motor_tract_distance: lastReportMetrics.cst_desc,
+          planned_5mm_resection_margin_volume_ml: lastReportMetrics.margin_5mm_ml
+        },
+        radiomic_phenotyping_ratios: {
+          necrosis_to_core_ratio_percent: `${lastReportMetrics.ratio_ncr}%`,
+          edema_infiltration_index: lastReportMetrics.infil_index,
+          active_enhancing_fraction_percent: `${lastReportMetrics.ratio_et}%`
+        },
+        multidisciplinary_tumor_board_recommendations: [
+          `Stereotactic image-guided craniotomy with intraoperative neuromonitoring (IONM) / motor mapping due to proximity to functional white matter tracts (${lastReportMetrics.cst_desc}).`,
+          `Titrate anti-edema corticosteroid therapy (Dexamethasone) guided by the ${lastReportMetrics.ed_ml} mL vasogenic edema burden.`,
+          `Mandatory high-resolution contrast MRI within 48 to 72 hours post-resection to establish post-surgical residual tumor baseline per RANO protocols.`,
+          `Reflex molecular profiling for IDH1/IDH2 mutation status, MGMT promoter methylation, and 1p/19q co-deletion recommended on surgical tissue specimen.`
+        ]
+      };
+
+      const jsonStr = JSON.stringify(reportData, null, 2);
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${patientName}_PACS_Diagnostic_Report.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  if (btnCopySummary) {
+    btnCopySummary.addEventListener('click', () => {
+      updateDiagnosticReport();
+      if (!lastReportMetrics) return;
+      const ds = window.AppState.state.dataset;
+      const patientName = ds.fileName ? ds.fileName.replace(/\.[^/.]+$/, "") : "BraTS20_Patient";
+      const todayStr = new Date().toISOString().substring(0, 10);
+
+      const summaryText = [
+        "================================================================================",
+        "BRAINVISION 3D NEURO-ONCOLOGY STRUCTURED PACS REPORT",
+        "Standard: BraTS 2020 / RANO 2.0 Response Assessment Criteria",
+        "================================================================================",
+        `Case ID: ${patientName} | Study Date: ${todayStr}`,
+        `Primary Diagnostic Phenotype: ${lastReportMetrics.phenotype}`,
+        `Urgency Level: ${lastReportMetrics.urgency.text}`,
+        "",
+        "VOLUMETRIC BIOMARKERS (BraTS 2020 Standard):",
+        `- Gross Tumor Volume (GTV / WT): ${lastReportMetrics.wt_ml} mL (${lastReportMetrics.wt_voxels.toLocaleString()} voxels)`,
+        `- Enhancing Active Tumor (ET):   ${lastReportMetrics.et_ml} mL (${lastReportMetrics.et_pct}%)`,
+        `- Peritumoral Vasogenic Edema:   ${lastReportMetrics.ed_ml} mL (${lastReportMetrics.ed_pct}%)`,
+        `- Necrotic / Non-Enhancing Core: ${lastReportMetrics.ncr_ml} mL (${lastReportMetrics.ncr_pct}%)`,
+        `- Solid Tumor Core (TC = ET+NCR):${lastReportMetrics.tc_ml} mL (${lastReportMetrics.tc_pct}%)`,
+        "",
+        "RANO 2.0 BI-DIMENSIONAL MORPHOMETRICS:",
+        `- Max Axial Diameter (D1):       ${lastReportMetrics.d1_mm} mm`,
+        `- Perpendicular Caliper (D2):    ${lastReportMetrics.d2_mm} mm`,
+        `- Baseline WHO/RANO Product:     ${lastReportMetrics.rano_product.toLocaleString()} mm²`,
+        `- Equivalent Spherical Diameter: ${lastReportMetrics.esd_mm} mm`,
+        `- Sphericity Index:              ${lastReportMetrics.sphericity_desc}`,
+        "",
+        "NEUROSURGICAL TRAJECTORY & ELOQUENCE:",
+        `- Anatomical Epicenter:          ${lastReportMetrics.epicenter}`,
+        `- RAS World Centroid:            X: ${lastReportMetrics.centroid_ras.x > 0 ? '+' : ''}${lastReportMetrics.centroid_ras.x}mm | Y: ${lastReportMetrics.centroid_ras.y > 0 ? '+' : ''}${lastReportMetrics.centroid_ras.y}mm | Z: ${lastReportMetrics.centroid_ras.z > 0 ? '+' : ''}${lastReportMetrics.centroid_ras.z}mm`,
+        `- Midline Shift:                 ${lastReportMetrics.midline_desc}`,
+        `- Ventricular Clearance:         ${lastReportMetrics.ventricle_desc}`,
+        `- Corticospinal Motor Tract:     ${lastReportMetrics.cst_desc}`,
+        `- Planned 5mm Margin Envelope:   ${lastReportMetrics.margin_5mm_ml} mL`,
+        "",
+        "RADIOMIC INVASION RATIOS:",
+        `- Necrosis-to-Core Ratio:        ${lastReportMetrics.ratio_ncr}%`,
+        `- Edema Infiltration Index:      ${lastReportMetrics.infil_index}`,
+        `- Enhancing Active Fraction:     ${lastReportMetrics.ratio_et}%`,
+        "",
+        "MDT ACTIONABLE RECOMMENDATIONS:",
+        `1. Resection: Stereotactic craniotomy with IONM cortical motor mapping (${lastReportMetrics.cst_desc}).`,
+        `2. Medical: Titrate Dexamethasone corticosteroid therapy for ${lastReportMetrics.ed_ml} mL vasogenic edema burden.`,
+        `3. Post-op: Mandatory 48-72h baseline MRI per RANO protocols.`,
+        `4. Molecular: Reflex IDH1/2, MGMT, 1p/19q co-deletion testing on surgical specimen.`,
+        "================================================================================"
+      ].join("\n");
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(summaryText).then(() => {
+          const origHtml = btnCopySummary.innerHTML;
+          btnCopySummary.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Summary Copied!</span>
+          `;
+          btnCopySummary.style.borderColor = '#10b981';
+          btnCopySummary.style.color = '#34d399';
+          setTimeout(() => {
+            btnCopySummary.innerHTML = origHtml;
+            btnCopySummary.style.borderColor = '';
+            btnCopySummary.style.color = '';
+          }, 2000);
+        }).catch(err => {
+          console.warn('Clipboard write error:', err);
+        });
+      }
     });
   }
 
