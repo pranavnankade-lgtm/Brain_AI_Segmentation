@@ -1601,15 +1601,94 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const data = await res.json();
         const isReady = data.model_loaded === true;
-        const statusMsg = isReady ? 'Backend online - model ready' : 'Backend online - model not loaded';
+        let statusMsg = isReady ? 'Backend online - model ready' : 'Backend online - model not loaded';
+        if (isReady && data.checkpoint_sha256) {
+          statusMsg = `Backend online - model ready (${data.checkpoint_sha256.substring(0, 8)})`;
+        }
         window.AppState.setBackendStatus(true, isReady, statusMsg);
+        // Update header status pills
+        const headerBackendPill = document.getElementById('header-backend-pill');
+        const headerModelPill = document.getElementById('header-model-pill');
+        if (headerBackendPill) {
+          headerBackendPill.className = 'header-pill pill-online';
+          headerBackendPill.innerHTML = '<span class="pulse-dot green"></span> Backend Online';
+        }
+        if (headerModelPill) {
+          if (isReady) {
+            const shortHash = data.checkpoint_sha256 ? data.checkpoint_sha256.substring(0, 8) : 'loaded';
+            const arch = data.model_architecture || 'ResidualUNet3D';
+            headerModelPill.className = 'header-pill pill-model active';
+            headerModelPill.innerHTML = `<span class="chip-dot cyan"></span> ${arch} &bull; ${shortHash}`;
+            headerModelPill.title = `Checkpoint: ${data.checkpoint_path || 'best_model.pth'} (${data.device || 'CUDA'})`;
+          } else {
+            headerModelPill.className = 'header-pill pill-model muted';
+            headerModelPill.innerHTML = '<span class="chip-dot red"></span> Model Unloaded';
+          }
+        }
       } catch (_) {
-        window.AppState.setBackendStatus(true, true, 'Backend online - model ready');
+        window.AppState.setBackendStatus(true, false, 'Backend online - invalid health response');
       }
     } else {
       window.AppState.setBackendStatus(false, false, 'Backend offline');
+      const headerBackendPill = document.getElementById('header-backend-pill');
+      const headerModelPill = document.getElementById('header-model-pill');
+      if (headerBackendPill) {
+        headerBackendPill.className = 'header-pill pill-offline';
+        headerBackendPill.innerHTML = '<span class="pulse-dot red"></span> Backend Offline';
+      }
+      if (headerModelPill) {
+        headerModelPill.className = 'header-pill pill-model muted';
+        headerModelPill.innerHTML = '<span class="chip-dot red"></span> Offline';
+      }
     }
     updateAiButtonState();
+  }
+
+  function resetVolumePanelStats() {
+    const elWt = document.getElementById('vol-panel-wt');
+    const elWtVoxels = document.getElementById('vol-panel-wt-voxels');
+    const elNcr = document.getElementById('vol-panel-ncr');
+    const elNcrPct = document.getElementById('vol-panel-ncr-pct');
+    const elEd = document.getElementById('vol-panel-ed');
+    const elEdPct = document.getElementById('vol-panel-ed-pct');
+    const elEt = document.getElementById('vol-panel-et');
+    const elEtPct = document.getElementById('vol-panel-et-pct');
+    const badgeSegStatus = document.getElementById('badge-seg-status');
+
+    if (elWt) elWt.innerHTML = `0.00 <span class="unit">mL</span>`;
+    if (elWtVoxels) elWtVoxels.textContent = 'Whole Tumor (0 voxels)';
+    if (elNcr) elNcr.textContent = '0.00 mL';
+    if (elNcrPct) elNcrPct.textContent = '(0%)';
+    if (elEd) elEd.textContent = '0.00 mL';
+    if (elEdPct) elEdPct.textContent = '(0%)';
+    if (elEt) elEt.textContent = '0.00 mL';
+    if (elEtPct) elEtPct.textContent = '(0%)';
+    if (badgeSegStatus) {
+      badgeSegStatus.textContent = 'No Mask';
+      badgeSegStatus.className = 'dataset-status-pill';
+    }
+
+    const gtvNum = document.getElementById('stat-gtv-num');
+    const gtvSub = document.getElementById('stat-gtv-sub');
+    const etVal = document.getElementById('stat-et-val');
+    const etBar = document.getElementById('stat-et-bar');
+    const edVal = document.getElementById('stat-ed-val');
+    const edBar = document.getElementById('stat-ed-bar');
+    const ncrVal = document.getElementById('stat-ncr-val');
+    const ncrBar = document.getElementById('stat-ncr-bar');
+    const centroidVal = document.getElementById('stat-centroid-val');
+    const hemiVal = document.getElementById('stat-hemisphere-val');
+
+    if (gtvNum) gtvNum.innerHTML = `0.00 <span class="unit">cm3</span>`;
+    if (gtvSub) gtvSub.textContent = 'No tumor detected or segmentation not performed.';
+    if (etVal) etVal.textContent = '0.00 cm3 (0%)';
+    if (etBar) etBar.style.width = '0%';
+    if (edVal) edVal.textContent = '0.00 cm3 (0%)';
+    if (edBar) edBar.style.width = '0%';
+    if (ncrVal) ncrVal.textContent = '0.00 cm3 (0%)';
+    if (ncrBar) ncrBar.style.width = '0%';
+    if (centroidVal) centroidVal.textContent = '--';
+    if (hemiVal) hemiVal.textContent = '--';
   }
 
   function updateAiButtonState() {
@@ -1667,6 +1746,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <span>Retry Segmentation</span>
       `;
       if (aiFootnote) aiFootnote.textContent = `Error: ${errorMsg}`;
+      if (sbModel) sbModel.textContent = `Error: ${errorMsg}`;
       if (errorBanner && errorMessageDisplay) {
         errorBanner.classList.remove('hidden');
         const errorTitle = document.getElementById('error-title');
@@ -1755,7 +1835,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const formData = new FormData();
         const files = window.AppState.getModalityFiles();
 
-        const has4Files = files.t1 && files.t1ce && files.t2 && files.flair &&
+        const has4Files = files && files.t1 && files.t1ce && files.t2 && files.flair &&
                           (files.t1 instanceof Blob) && (files.t1ce instanceof Blob) &&
                           (files.t2 instanceof Blob) && (files.flair instanceof Blob);
 
@@ -1764,24 +1844,35 @@ document.addEventListener('DOMContentLoaded', () => {
           formData.append('t1ce', files.t1ce, files.t1ce.name || 't1ce.nii');
           formData.append('t2', files.t2, files.t2.name || 't2.nii');
           formData.append('flair', files.flair, files.flair.name || 'flair.nii');
-          console.log(`[AI Inference] Dispatching POST ${API_BASE_URL}/segment with 4 BraTS modalities...`);
+          console.log(`[AI Inference] Dispatching POST ${API_BASE_URL}/segment with all 4 BraTS modalities...`);
         } else {
-          // Dynamic NIfTI serialization for single volume, slice stack, DICOM series, or MNI152
-          const ds = appState.dataset;
-          const targetVol = vol || appState.modalities.flair || appState.modalities.t1;
-          const niftiBlob = window.createNiftiBlobFromVolume(
-            targetVol,
-            ds.nx || 240,
-            ds.ny || 240,
-            ds.nz || 155,
-            ds.dx || 1.0,
-            ds.dy || 1.0,
-            ds.dz || 1.0
-          );
-          const scanName = (ds.fileName || 'patient_mri').replace(/(\.nii|\.nii\.gz|\.dcm|\.png|\.jpg|\.jpeg|\.bmp|\.webp)?$/i, '') + '.nii';
-          formData.append('single_file', niftiBlob, scanName);
-          formData.append('flair', niftiBlob, 'flair.nii');
-          console.log(`[AI Inference] Dispatching POST ${API_BASE_URL}/segment with volumetric payload (${ds.nx}x${ds.ny}x${ds.nz})...`);
+          // Do not duplicate one MRI volume across 4 input channels.
+          // Append available modalities so backend enforces strict 4-modality validation (HTTP 400).
+          let appendedAny = false;
+          ['t1', 't1ce', 't2', 'flair'].forEach(mod => {
+            if (files && files[mod] instanceof Blob) {
+              formData.append(mod, files[mod], files[mod].name || `${mod}.nii`);
+              appendedAny = true;
+            }
+          });
+          if (!appendedAny) {
+            const ds = appState.dataset;
+            const targetVol = vol || (appState.modalities && (appState.modalities.flair || appState.modalities.t1));
+            if (targetVol && window.createNiftiBlobFromVolume) {
+              const niftiBlob = window.createNiftiBlobFromVolume(
+                targetVol,
+                ds.nx || 240,
+                ds.ny || 240,
+                ds.nz || 155,
+                ds.dx || 1.0,
+                ds.dy || 1.0,
+                ds.dz || 1.0
+              );
+              const scanName = (ds.fileName || 'patient_mri').replace(/(\.nii|\.nii\.gz|\.dcm|\.png|\.jpg|\.jpeg|\.bmp|\.webp)?$/i, '') + '.nii';
+              formData.append(appState.currentModality || 'flair', niftiBlob, scanName);
+            }
+          }
+          console.log(`[AI Inference] Incomplete modalities detected. Dispatching payload for backend validation...`);
         }
 
         const res = await fetch(`${API_BASE_URL}/segment`, {
@@ -1796,8 +1887,15 @@ document.addEventListener('DOMContentLoaded', () => {
           let errDetail = `Server returned HTTP ${res.status}: ${res.statusText}`;
           try {
             const errJson = await res.json();
-            if (errJson.error) errDetail = errJson.error;
-            else if (errJson.detail) errDetail = errJson.detail;
+            if (errJson.detail && typeof errJson.detail === 'string') {
+              errDetail = errJson.detail;
+            } else if (errJson.error && errJson.detail) {
+              errDetail = `${errJson.error} (${errJson.detail})`;
+            } else if (errJson.error) {
+              errDetail = errJson.error;
+            } else if (errJson.detail) {
+              errDetail = JSON.stringify(errJson.detail);
+            }
           } catch (_) {}
           throw new Error(errDetail);
         }
@@ -1853,7 +1951,25 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (err) {
         clearTimeout(timeoutId);
         console.error('[AI Inference] Error:', err);
-        const errMsg = (err.name === 'AbortError' || err.message.includes('cancelled'))
+
+        // Clear and invalidate any previous segmentation results to prevent stale overlays/metrics
+        if (window.AppState && typeof window.AppState.clearSegmentation === 'function') {
+          window.AppState.clearSegmentation();
+        }
+        resetVolumePanelStats();
+        if (toggleTumor) toggleTumor.checked = false;
+        if (toggle3DTumor) toggle3DTumor.checked = false;
+        if (window.ThreeViewer) {
+          if (typeof window.ThreeViewer.reconstructTumorSurface === 'function') {
+            window.ThreeViewer.reconstructTumorSurface();
+          }
+          if (typeof window.ThreeViewer.setTumorVisibility === 'function') {
+            window.ThreeViewer.setTumorVisibility(false);
+          }
+        }
+        renderAllViews();
+
+        const errMsg = (err.name === 'AbortError' || (err.message && err.message.includes('cancelled')))
           ? 'Segmentation cancelled by user.'
           : (err.message || 'Segmentation failed');
         stopInferenceUI(false, errMsg);
@@ -1861,7 +1977,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 14. Help Modal Hotkeys
+  // 14. Help & About Modals
   if (btnHelpModal && helpModal) {
     btnHelpModal.addEventListener('click', () => helpModal.classList.remove('hidden'));
   }
@@ -1870,6 +1986,21 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   if (modalBackdrop && helpModal) {
     modalBackdrop.addEventListener('click', () => helpModal.classList.add('hidden'));
+  }
+
+  const btnOpenAbout = document.getElementById('btn-open-about');
+  const aboutModal = document.getElementById('about-modal');
+  const btnCloseAboutModal = document.getElementById('btn-close-about-modal');
+  const aboutModalBackdrop = document.getElementById('about-modal-backdrop');
+
+  if (btnOpenAbout && aboutModal) {
+    btnOpenAbout.addEventListener('click', () => aboutModal.classList.remove('hidden'));
+  }
+  if (btnCloseAboutModal && aboutModal) {
+    btnCloseAboutModal.addEventListener('click', () => aboutModal.classList.add('hidden'));
+  }
+  if (aboutModalBackdrop && aboutModal) {
+    aboutModalBackdrop.addEventListener('click', () => aboutModal.classList.add('hidden'));
   }
 
   if (btnCloseError && errorBanner) {
@@ -1940,9 +2071,11 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.classList.toggle('active', btn.getAttribute('data-modality') === state.currentModality);
       });
 
-      // Update Volumetrics Panel in mL if mask is active
+      // Update Volumetrics Panel in mL if mask is active, otherwise reset to default
       if (state.segmentationMetrics && window.OverlayManager) {
         window.OverlayManager.updateVolumePanel(state.segmentationMetrics);
+      } else {
+        resetVolumePanelStats();
       }
 
       renderAllViews();

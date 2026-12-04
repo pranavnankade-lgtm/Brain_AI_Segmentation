@@ -2,7 +2,7 @@
 # Optimized for BraTS 2020 3D Brain Tumor Segmentation on NVIDIA RTX 3050 (6 GB VRAM)
 
 data:
-  raw_dir: "C:/Users/prana/Downloads/archive/BraTS2020_TrainingData/MICCAI_BraTS2020_TrainingData"
+  raw_dir: null   # Configured via BRATS_DIR environment variable or --data_dir CLI argument
   processed_dir: "backend/data/processed"
   split_file: "backend/data/split.json"
   modalities:
@@ -18,19 +18,63 @@ model:
   in_channels: 4
   out_channels: 3   # 3 region channels: WT (Whole Tumor), TC (Tumor Core), ET (Enhancing Tumor)
   base_filters: 16
+  num_levels: 4
+  deep_supervision: false
 
 training:
-  patch_size: [96, 96, 96]   # Default 96^3 fits comfortably within 6 GB VRAM; configurable to 128^3
+  patch_size: [64, 64, 64]   # Starting 64^3 patch size for RTX 3050 6 GB VRAM safety
   batch_size: 1
   grad_accum_steps: 2        # Effective batch size = 2
   epochs: 20
   num_workers: 0             # 0 is recommended for stable multiprocessing on Windows
   amp: true                  # Automatic Mixed Precision (torch.cuda.amp) required for 6 GB VRAM
   pos_sample_ratio: 0.67     # 2:1 ratio oversampling tumor-containing patches
+  crops_per_patient: 4       # Draw 4 random patches per patient per epoch
   learning_rate: 0.0002
   weight_decay: 0.00001
-  checkpoints_dir: "backend/checkpoints"
+  checkpoints_dir: "backend/checkpoints/run_brats2020_64p"
+
+  early_stopping:
+    enabled: true
+    patience: 5
+    min_delta: 0.001
+
+  augmentation:
+    enabled: true
+    rand_affine_prob: 0.2
+    rand_elastic_prob: 0.0
+    rand_noise_prob: 0.15
+    rand_contrast_prob: 0.15
+    rand_bias_field_prob: 0.0
+    rand_flip_prob: 0.5
+    rand_shift_prob: 0.5
+    rand_scale_prob: 0.5
+
+loss:
+  dice_weight: 1.0
+  bce_weight: 1.0
+  focal_weight: 0.0
+  tversky_weight: 0.0
+  channel_weights: [1.0, 1.0, 1.0]
 
 hardware:
   device: "cuda"
   vram_gb: 6
+
+postprocessing:
+  enabled: false             # Off by default for strict backward compatibility
+  connectivity: 26           # 3D neighborhood connectivity: 6, 18, or 26
+  min_vol_wt_mm3: 50.0       # Minimum Whole Tumor volume in mm³
+  min_vol_tc_mm3: 50.0       # Minimum Tumor Core volume in mm³
+  min_vol_et_mm3: null       # Minimum Enhancing Tumor volume in mm³ (null = disabled)
+  largest_component_only: false  # Preserves multifocal lesions by default
+  relabel_et: false          # Remap isolated sub-threshold ET (< 200 voxels) to NCR
+  relabel_et_threshold_voxels: 200
+
+tta:
+  enabled: false             # Off by default for strict backward compatibility
+  transforms:
+    - "identity"
+    - "flip_axial"           # Depth axis
+    - "flip_coronal"         # Height axis
+    - "flip_sagittal"        # Width axis
