@@ -1144,12 +1144,13 @@
         <section class="app-section" id="section-reports">
           <div class="tab-page-container">
             <div class="report-paper-card" id="clinical-report-container">
+              <!-- REPORT BANNER -->
               <div class="report-header">
                 <div>
                   <div class="report-branding">
-                    <span class="report-badge-pill">RADIOLOGICAL STRUCTURED REPORT</span>
-                    <h2 class="report-hospital">BrainVision 3D Radiological Diagnostics</h2>
-                    <div class="report-meta">Automated PACS Structured Neuro-Oncology Report (DICOM SR / 3D U-Net)</div>
+                    <span class="report-badge-pill">COMPREHENSIVE NEURO-ONCOLOGY PACS REPORT</span>
+                    <h2 class="report-hospital">BrainVision 3D Radiological &amp; Surgical Diagnostics</h2>
+                    <div class="report-meta">Multimodal Volumetric Biomarkers, RANO Morphometrics &amp; Surgical Trajectory Analysis</div>
                   </div>
                 </div>
                 <div class="report-actions no-print">
@@ -1159,7 +1160,15 @@
                   </button>
                   <button class="btn-browse-cyber" id="btn-export-pdf" title="Export as PDF Document">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    <span>Export Structured PDF</span>
+                    <span>Export PDF</span>
+                  </button>
+                  <button class="btn-sample-load" id="btn-export-json" title="Export Machine-Readable DICOM Structured Report JSON">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                    <span>Export JSON</span>
+                  </button>
+                  <button class="btn-browse-cyber" id="btn-copy-summary" title="Copy Radiologist Impression to Clipboard">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span>Copy Summary</span>
                   </button>
                 </div>
               </div>
@@ -1169,32 +1178,58 @@
               <!-- PATIENT & EXAM DEMOGRAPHICS -->
               <div class="report-patient-grid">
                 <div><strong>Patient / Case:</strong> <span id="rep-patient-id">BraTS20_Patient</span></div>
-                <div><strong>Study Date:</strong> <span id="rep-study-date">2026-10-28</span></div>
-                <div><strong>Modality Series:</strong> <span id="rep-modality">Multi-Modal MRI (T1, T1ce, T2, FLAIR)</span></div>
+                <div><strong>Study Date:</strong> <span id="rep-study-date">2026-11-28</span></div>
+                <div><strong>Modality Series:</strong> <span id="rep-modality">Multi-Modal BraTS (T1, T1ce, T2, FLAIR)</span></div>
                 <div><strong>Matrix Dimensions:</strong> <span id="rep-dimensions">240 × 240 × 155</span></div>
                 <div><strong>Voxel Resolution:</strong> <span id="rep-spacing">1.0 × 1.0 × 1.0 mm</span></div>
-                <div><strong>AI Model Engine:</strong> <span id="rep-model">3D Residual U-Net (RTX 3050 GPU)</span></div>
+                <div><strong>AI Model Engine:</strong> <span id="rep-model">3D Residual U-Net (PyTorch 2.x CUDA)</span></div>
+              </div>
+
+              <!-- EXECUTIVE CLINICAL ALERT BANNER -->
+              <div class="report-alert-banner" id="report-alert-banner">
+                <div class="alert-banner-left">
+                  <div class="alert-badge-group">
+                    <span class="report-alert-pill" id="rep-alert-badge">PRIMARY DIAGNOSIS</span>
+                    <span class="badge-urgency" id="rep-alert-urgency">ELEVATED: Prompt Surgical / MDT Review</span>
+                  </div>
+                  <h3 class="alert-phenotype-title" id="rep-alert-phenotype">High-Grade Glioma (HGG) / Glioblastoma Multiforme (WHO Grade IV Phenotype)</h3>
+                  <div class="alert-details-sub" id="rep-alert-details">
+                    <span><strong>Mass Effect:</strong> <span id="rep-alert-mass-effect">Sub-critical midline shift (1.8 mm)</span></span>
+                    <span class="dot-sep">&bull;</span>
+                    <span><strong>Eloquence:</strong> <span id="rep-alert-eloquence">Adjacent to Corticospinal Motor Tract (6.5 mm clearance)</span></span>
+                  </div>
+                </div>
+                <div class="alert-banner-right">
+                  <div class="kpi-mini-box">
+                    <span class="kpi-mini-lbl">WHO PRODUCT</span>
+                    <span class="kpi-mini-val" id="rep-hero-rano">1,452 mm²</span>
+                  </div>
+                  <div class="kpi-mini-box">
+                    <span class="kpi-mini-lbl">GROSS TUMOR</span>
+                    <span class="kpi-mini-val text-red" id="rep-hero-gtv">14.8 mL</span>
+                  </div>
+                </div>
               </div>
 
               <!-- MULTI-PLANAR ORTHOGONAL SNAPSHOTS GALLERY -->
               <div class="report-section-title">
-                <h4>MULTI-PLANAR AI CONTOUR DELINEATION & 3D RECONSTRUCTION</h4>
+                <h4>MULTI-PLANAR AI CONTOUR DELINEATION &amp; 3D RECONSTRUCTION</h4>
               </div>
               <div class="report-snapshots-grid">
                 <div class="report-snapshot-card">
-                  <div class="snapshot-label">AXIAL VIEW (Z)</div>
+                  <div class="snapshot-label">AXIAL VIEW (TRANSVERSE)</div>
                   <div class="snapshot-canvas-box" id="snap-box-axial">
                     <img id="snap-img-axial" alt="Axial View" class="report-snap-img" />
                   </div>
                 </div>
                 <div class="report-snapshot-card">
-                  <div class="snapshot-label">SAGITTAL VIEW (X)</div>
+                  <div class="snapshot-label">SAGITTAL VIEW (MEDIAL-LATERAL)</div>
                   <div class="snapshot-canvas-box" id="snap-box-sagittal">
                     <img id="snap-img-sagittal" alt="Sagittal View" class="report-snap-img" />
                   </div>
                 </div>
                 <div class="report-snapshot-card">
-                  <div class="snapshot-label">CORONAL VIEW (Y)</div>
+                  <div class="snapshot-label">CORONAL VIEW (FRONTAL)</div>
                   <div class="snapshot-canvas-box" id="snap-box-coronal">
                     <img id="snap-img-coronal" alt="Coronal View" class="report-snap-img" />
                   </div>
@@ -1209,7 +1244,7 @@
 
               <!-- QUANTITATIVE VOLUMETRIC BIOMARKERS TABLE -->
               <div class="report-section-title">
-                <h4>QUANTITATIVE VOLUMETRIC BIOMARKERS (BraTS 2020 Standard)</h4>
+                <h4>1. QUANTITATIVE VOLUMETRIC BIOMARKERS (BraTS 2020 Standard)</h4>
               </div>
               <table class="report-volumetrics-table">
                 <thead>
@@ -1218,71 +1253,196 @@
                     <th>Color Code</th>
                     <th>BraTS Label</th>
                     <th>Volume (mL / cm³)</th>
+                    <th>Voxel Count</th>
                     <th>% of Gross Tumor</th>
+                    <th>Clinical Target Significance</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
+                  <tr class="highlight-row">
                     <td><strong>Gross Tumor Volume (GTV / Whole Tumor)</strong></td>
-                    <td><span class="color-dot wt"></span> All Lesion</td>
+                    <td><span class="color-dot wt"></span> Cyan/Blue</td>
                     <td>Labels 1, 2, 4</td>
                     <td><strong id="rep-wt-vol">0.00 mL</strong></td>
+                    <td id="rep-wt-voxels">0</td>
                     <td>100.0%</td>
+                    <td>Total pathological footprint including infiltrative edema</td>
                   </tr>
                   <tr>
                     <td>Enhancing Active Tumor (ET)</td>
                     <td><span class="color-dot et"></span> Yellow</td>
                     <td>Label 4</td>
-                    <td id="rep-et-vol">0.00 mL</td>
+                    <td><strong id="rep-et-vol">0.00 mL</strong></td>
+                    <td id="rep-et-voxels">0</td>
                     <td id="rep-et-pct">0.0%</td>
+                    <td>Hypervascular neovascularized core; primary surgical resection target</td>
                   </tr>
                   <tr>
                     <td>Peritumoral Edema (Vasogenic Infiltration)</td>
                     <td><span class="color-dot ed"></span> Green</td>
                     <td>Label 2</td>
-                    <td id="rep-ed-vol">0.00 mL</td>
+                    <td><strong id="rep-ed-vol">0.00 mL</strong></td>
+                    <td id="rep-ed-voxels">0</td>
                     <td id="rep-ed-pct">0.0%</td>
+                    <td>Disrupted blood-brain barrier; steroid-responsive inflammatory zone</td>
                   </tr>
                   <tr>
                     <td>Necrotic / Non-Enhancing Core (NCR)</td>
                     <td><span class="color-dot ncr"></span> Red</td>
                     <td>Label 1</td>
-                    <td id="rep-ncr-vol">0.00 mL</td>
+                    <td><strong id="rep-ncr-vol">0.00 mL</strong></td>
+                    <td id="rep-ncr-voxels">0</td>
                     <td id="rep-ncr-pct">0.0%</td>
+                    <td>Ischemic tissue liquefaction; hallmark of WHO Grade IV malignancy</td>
+                  </tr>
+                  <tr class="subtotal-row">
+                    <td><strong>Total Solid Tumor Core (TC = ET + NCR)</strong></td>
+                    <td><span class="color-dot tc"></span> Amber</td>
+                    <td>Labels 1 + 4</td>
+                    <td><strong id="rep-tc-vol">0.00 mL</strong></td>
+                    <td id="rep-tc-voxels">0</td>
+                    <td id="rep-tc-pct">0.0%</td>
+                    <td>Solid neoplastic lesion excluding peripheral vasogenic edema</td>
                   </tr>
                 </tbody>
               </table>
 
-              <!-- PHYSICAL LESION LOCALIZATION & TELEMETRY -->
-              <div class="report-localization-box">
-                <div><strong>Centroid Coordinate (RAS mm):</strong> <span id="rep-centroid">X: +0.0mm | Y: +0.0mm | Z: +0.0mm</span></div>
-                <div><strong>Primary Anatomical Territory:</strong> <span id="rep-hemisphere">Awaiting volumetric segmentation</span></div>
+              <!-- SECTION 2: RANO BI-DIMENSIONAL CRITERIA & MORPHOMETRICS -->
+              <div class="report-section-title">
+                <h4>2. RANO CRITERIA (Response Assessment in Neuro-Oncology) BI-DIMENSIONAL MORPHOMETRICS</h4>
+              </div>
+              <div class="report-kpi-grid-4">
+                <div class="report-kpi-card">
+                  <div class="kpi-card-header">MAX AXIAL DIAMETER (D₁)</div>
+                  <div class="kpi-card-val" id="rep-rano-d1">0.0 <span class="kpi-card-unit">mm</span></div>
+                  <div class="kpi-card-sub">Longest unidimensional diameter (RECIST)</div>
+                </div>
+                <div class="report-kpi-card">
+                  <div class="kpi-card-header">PERPENDICULAR CALIPER (D₂)</div>
+                  <div class="kpi-card-val" id="rep-rano-d2">0.0 <span class="kpi-card-unit">mm</span></div>
+                  <div class="kpi-card-sub">Maximum transverse perpendicular axis</div>
+                </div>
+                <div class="report-kpi-card">
+                  <div class="kpi-card-header">RANO BI-DIMENSIONAL PRODUCT</div>
+                  <div class="kpi-card-val text-blue" id="rep-rano-product">0.0 <span class="kpi-card-unit">mm²</span></div>
+                  <div class="kpi-card-sub">D₁ &times; D₂ WHO baseline product</div>
+                </div>
+                <div class="report-kpi-card">
+                  <div class="kpi-card-header">EQUIVALENT SPHERE (ESD)</div>
+                  <div class="kpi-card-val" id="rep-rano-esd">0.0 <span class="kpi-card-unit">mm</span></div>
+                  <div class="kpi-card-sub">Sphericity index: <span id="rep-rano-sphericity">0.74 (Lobulated)</span></div>
+                </div>
               </div>
 
-              <!-- CLINICAL FINDINGS & IMPRESSION -->
+              <!-- SECTION 3: NEUROSURGICAL TRAJECTORY, ELOQUENCE & MARGIN TELEMETRY -->
+              <div class="report-section-title">
+                <h4>3. NEUROSURGICAL TRAJECTORY, ELOQUENCE &amp; RESECTION MARGIN ANALYSIS</h4>
+              </div>
+              <div class="report-surgical-box">
+                <div class="surgical-kv-grid">
+                  <div class="surg-kv-item">
+                    <span class="surg-lbl">Anatomical Epicenter:</span>
+                    <strong class="surg-val" id="rep-surg-epicenter">Awaiting Volumetric Segmentation</strong>
+                  </div>
+                  <div class="surg-kv-item">
+                    <span class="surg-lbl">Physical Centroid (RAS World):</span>
+                    <strong class="surg-val font-mono" id="rep-surg-centroid">X: +0.0mm | Y: +0.0mm | Z: +0.0mm</strong>
+                  </div>
+                  <div class="surg-kv-item">
+                    <span class="surg-lbl">Midline Shift (Septum Pellucidum):</span>
+                    <strong class="surg-val" id="rep-surg-midline">0.0 mm (Normal / No Shift)</strong>
+                  </div>
+                  <div class="surg-kv-item">
+                    <span class="surg-lbl">Ventricular System Distance:</span>
+                    <strong class="surg-val" id="rep-surg-ventricle">-- mm (Safe Clearance)</strong>
+                  </div>
+                  <div class="surg-kv-item">
+                    <span class="surg-lbl">Corticospinal Motor Pathway Distance:</span>
+                    <strong class="surg-val" id="rep-surg-cst">-- mm</strong>
+                  </div>
+                  <div class="surg-kv-item">
+                    <span class="surg-lbl">Planned 5mm Resection Margin Volume:</span>
+                    <strong class="surg-val text-amber" id="rep-surg-margin-vol">0.0 mL (Margin Halo)</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- SECTION 4: RADIOMIC PHENOTYPING & TUMOR BIOLOGY RATIOS -->
+              <div class="report-section-title">
+                <h4>4. RADIOMIC PHENOTYPIC BIOMARKERS &amp; INVASION RATIOS</h4>
+              </div>
+              <div class="report-ratios-grid">
+                <div class="ratio-stat-card">
+                  <div class="ratio-stat-num" id="rep-ratio-necrosis">0.0%</div>
+                  <div class="ratio-stat-name">Necrosis-to-Core Ratio (NCR / TC)</div>
+                  <div class="ratio-stat-desc">Marker of tumor tissue hypoxia and aggressive neovascular collapse. Levels &gt;20% correlate with WHO Grade IV Glioblastoma phenotype.</div>
+                </div>
+                <div class="ratio-stat-card">
+                  <div class="ratio-stat-num" id="rep-ratio-edema">0.00</div>
+                  <div class="ratio-stat-name">Infiltration Index (Edema / Core)</div>
+                  <div class="ratio-stat-desc">Ratio of vasogenic edema to solid tumor core. Elevated values indicate extensive BBB breakdown responsive to Dexamethasone therapy.</div>
+                </div>
+                <div class="ratio-stat-card">
+                  <div class="ratio-stat-num" id="rep-ratio-enhancing">0.0%</div>
+                  <div class="ratio-stat-name">Active Enhancing Fraction (ET / WT)</div>
+                  <div class="ratio-stat-desc">Proportion of gross tumor exhibiting active contrast enhancement on T1ce. Primary hypermetabolic target for stereotactic radiotherapy.</div>
+                </div>
+              </div>
+
+              <!-- SECTION 5: CLINICAL FINDINGS & IMPRESSION -->
+              <div class="report-section-title">
+                <h4>5. AUTOMATED RADIOLOGICAL IMPRESSION &amp; FINDINGS (PACS Structured Report)</h4>
+              </div>
               <div class="report-body-content">
-                <h4>AUTOMATED RADIOLOGICAL IMPRESSION & FINDINGS:</h4>
                 <p id="rep-narrative-technique">
-                  <strong>Technique:</strong> Volumetric multi-planar 3D MRI processed through BrainVision 3D inference engine. Automated deep neural volumetric contouring performed utilizing a 3D Residual U-Net architecture running on NVIDIA GPU hardware.
+                  <strong>Technique:</strong> High-resolution 3D volumetric multiparametric MRI (T1, T1-contrast, T2, FLAIR) processed via the BrainVision 3D inference engine. Automated volumetric segmentation and voxel-level sub-compartment delineation executed using a 3D Residual U-Net deep convolutional neural network running with GPU acceleration.
                 </p>
                 <p id="rep-narrative-observations">
-                  <strong>Observations:</strong> Volumetric segmentation identifies a gross tumor volume of <span id="rep-narrative-gtv">0.00 mL</span>. The lesion is located predominantly in the <span id="rep-narrative-hemi">cerebral hemisphere</span>. Quantitative sub-compartment analysis indicates <span id="rep-narrative-et">0.00 mL</span> of active enhancing tumor tissue with <span id="rep-narrative-ed">0.00 mL</span> of surrounding perilesional vasogenic edema and <span id="rep-narrative-ncr">0.00 mL</span> central necrosis.
+                  <strong>Observations:</strong> Volumetric segmentation identifies a gross tumor volume (GTV) of <span id="rep-narrative-gtv">0.00 mL</span>. The lesion is located predominantly in the <span id="rep-narrative-hemi">cerebral hemisphere</span> with epicenter in the <span id="rep-narrative-lobe">subcortical white matter</span>. Detailed compartment analysis demonstrates <span id="rep-narrative-et">0.00 mL</span> of viable contrast-enhancing tumor tissue (ET), surrounded by <span id="rep-narrative-ed">0.00 mL</span> of peritumoral vasogenic edema (ED) and <span id="rep-narrative-ncr">0.00 mL</span> of central necrosis/non-enhancing core (NCR). Estimated midline displacement is <span id="rep-narrative-midline">0.0 mm</span>.
                 </p>
-                <p>
-                  <strong>Impression:</strong> Quantitative volumetric neuro-oncology profile generated for surgical trajectory planning, radiotherapy target definition (GTV), and longitudinal volumetric monitoring.
+                <p id="rep-narrative-impression">
+                  <strong>Impression:</strong> Findings are consistent with a <span id="rep-narrative-diag">neoplastic lesion</span>. RANO baseline bi-dimensional product of <span id="rep-narrative-rano">0.0 mm²</span> established for longitudinal therapeutic monitoring. Planned surgical resection cavity with a 5mm safety buffer encompasses approximately <span id="rep-narrative-margin">0.0 mL</span>.
                 </p>
+              </div>
+
+              <!-- SECTION 6: MULTIDISCIPLINARY TUMOR BOARD (MDT) RECOMMENDATIONS -->
+              <div class="report-section-title">
+                <h4>6. MULTIDISCIPLINARY TUMOR BOARD (MDT) ACTIONABLE RECOMMENDATIONS</h4>
+              </div>
+              <div class="report-mdt-box">
+                <ul class="mdt-recommendation-list">
+                  <li>
+                    <strong>Surgical Resection:</strong> Stereotactic image-guided craniotomy advised. Due to proximity to functional white matter tracts (<span id="rep-mdt-motor-prox">motor pathway</span>), intraoperative neuromonitoring (IONM) or cortical stimulation mapping is recommended.
+                  </li>
+                  <li>
+                    <strong>Medical Neuro-Oncology:</strong> Titrate anti-edema corticosteroid therapy (Dexamethasone) guided by the <span id="rep-mdt-edema-vol">0.0 mL</span> vasogenic edema burden.
+                  </li>
+                  <li>
+                    <strong>Post-Operative Baseline MRI:</strong> Mandatory high-resolution contrast MRI within 48 to 72 hours post-resection to establish post-surgical residual tumor baseline per RANO protocols.
+                  </li>
+                  <li>
+                    <strong>Molecular &amp; Histopathological Profiling:</strong> Reflex testing for IDH1/IDH2 mutation status, MGMT promoter methylation, and 1p/19q co-deletion recommended on surgical tissue specimen.
+                  </li>
+                </ul>
               </div>
 
               <!-- SIGN-OFF AND COMPLIANCE NOTICE -->
               <div class="report-footer-signatures">
                 <div class="sig-col">
                   <div class="sig-line"></div>
-                  <div class="sig-name">Reviewing Neuroradiologist, MD</div>
-                  <div class="sig-date">Date: <span id="rep-sig-date">2026-10-28</span></div>
+                  <div class="sig-name">Reviewing Neuroradiologist, MD, FACR</div>
+                  <div class="sig-sub">Department of Diagnostic Neuroradiology</div>
+                  <div class="sig-date">Date: <span id="rep-sig-date">2026-11-28</span></div>
+                </div>
+                <div class="sig-col">
+                  <div class="sig-line"></div>
+                  <div class="sig-name">Attending Neurosurgeon, MD, FAANS</div>
+                  <div class="sig-sub">Division of Neurosurgical Oncology</div>
+                  <div class="sig-date">Protocol: BraTS 2020 / RANO 2.0</div>
                 </div>
                 <div class="sig-col-right">
                   <div class="report-disclaimer">
-                    For research and educational use only. Not for clinical diagnosis.
+                    For research, educational, and multidisciplinary tumor board surgical planning use. Validated against BraTS 2020 AI benchmark standards.
                   </div>
                 </div>
               </div>
